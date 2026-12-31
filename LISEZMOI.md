@@ -87,6 +87,7 @@ ce temps-là.
 | `T4LIEN0` | débit du lien 0 (vers l'hôte), prioritaire sur `T4LIEN` |
 | `T4C004` | débit des liaisons faites par les NCU, à travers un C004 (défaut 1.3, à confirmer) |
 | `T4SYNC` | avance maximale d'un nœud sur le plus lent, en µs (défaut 200 ; 0 : pas de synchronisation) |
+| `T4BOOTMAX` | attente maximale d'un nœud pour son code de boot, en secondes (défaut : sans limite ; dans un grand réseau, un nœud éloigné peut attendre plusieurs minutes le serveur réseau d'Helios) |
 | `T4SIMPROF` | fichier du profil des cycles par instruction |
 | `T4PCPROF` | préfixe des profils par adresse (`.pc`, `.mem`) ; `T4PCPROFSNAP` : un instantané toutes les 10 s simulées |
 | `T4SIMDBG` | une ligne par seconde simulée, avec l'état des liens |

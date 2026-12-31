@@ -86,6 +86,7 @@ the tables of the Transputer Databook (2nd ed., 1989, p. 203-208), and the Helio
 | `T4LIEN0` | speed of link 0 (to the host), overrides `T4LIEN` |
 | `T4C004` | speed of the connections made by the NCUs, through a C004 (default 1.3, to be confirmed) |
 | `T4SYNC` | maximum lead of a node over the slowest one, in µs (default 200; 0: no synchronisation) |
+| `T4BOOTMAX` | longest wait of a node for its boot code, in seconds (default: no limit; in a large network a distant node may wait several minutes for the Helios network server) |
 | `T4SIMPROF` | file for the profile of cycles per instruction |
 | `T4PCPROF` | prefix of the per-address profiles (`.pc`, `.mem`); `T4PCPROFSNAP`: a snapshot every 10 simulated s |
 | `T4SIMDBG` | one line per simulated second, with the state of the links |

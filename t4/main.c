@@ -744,13 +744,19 @@ int main (int argc, char **argv)
 
         if ((FALSE == serve) && (nodeid >= 0))
         {
-                temp = 1;
+                /* Attente du code de boot : sans limite par defaut (dans un grand reseau
+                   emule, un noeud eloigne peut attendre plusieurs minutes que le serveur
+                   reseau d'Helios arrive jusqu'a lui) ; T4BOOTMAX=n : au plus n secondes. */
+                int bootmax = getenv ("T4BOOTMAX") ? atoi (getenv ("T4BOOTMAX")) : 0;
+                int recu = 0;
+                temp = 0;
                 do
                 {
                         if (verbose)
-                                printf ("-I-EMU414: Node%d waiting for bootstrap code... (%d)\n", nodeid < 0 ? 0 : nodeid, temp);
-                } while ((temp++ < 60 || (NcuOn && (temp = 2))) && (0 == linkcomms ("boot", TRUE, LTO_BOOT)));
-                if (temp > 60)
+                                printf ("-I-EMU414: Node%d waiting for bootstrap code... (%d)\n", nodeid < 0 ? 0 : nodeid, temp + 1);
+                        recu = 0 != linkcomms ("boot", TRUE, LTO_BOOT);
+                } while (!recu && (bootmax <= 0 || NcuOn || ++temp < bootmax));
+                if (!recu)
                 {
                         printf ("-E-EMU414: Failed to get bootstrap code!\n");
                         handler (-1);
