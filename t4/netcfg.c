@@ -508,6 +508,9 @@ int maxNodeID (void)
                         ret = NetLinks[i].othernode;
         }
 
+        /* hote connait aussi les noeuds sans aucun lien fixe (NCU emules) */
+        if (getenv ("T4NOEUDS") && atoi (getenv ("T4NOEUDS")) > ret)
+                ret = atoi (getenv ("T4NOEUDS"));
         if (-1 == ret) ret = 0;
         max_nodeid = ret;
         return max_nodeid;

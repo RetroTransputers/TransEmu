@@ -1,0 +1,5 @@
+configin 0 3
+user 1 0 2 sys
+proc 0 2
+proc 1 3
+proc 2 4

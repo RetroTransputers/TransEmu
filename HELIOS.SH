@@ -1,0 +1,151 @@
+#!/bin/sh
+# HELIOS.SH -- Helios 1.31 sur un MC2 emule : 6 T800 dont une GDS-II, ou le MC2 complet.
+#
+#   ./HELIOS.SH                  session interactive (repondre root au login)
+#   ./HELIOS.SH -mc2             la meme chose sur le MC2 complet (37 T800, DOOM3X10)
+#   ./HELIOS.SH -ncu             le MC2 complet avec ses NCU emules : Helios demande
+#                                son reseau au NCM au demarrage (pa_c.d)
+#   ./HELIOS.SH -un              un seul T800, sans serveur de reseau ni GDS-II
+#   ./HELIOS.SH -doom            DOOM demo3 en 4 bandes, affiche par la GDS-II,
+#                                empreinte de chaque image dans helios/doom/gds.log
+#   ./HELIOS.SH -doomfps         la meme chose sans empreinte (pour mesurer la vitesse)
+#   ./HELIOS.SH -f COMMANDES     joue un fichier de commandes Helios, puis s'arrete
+# Options :
+#   -t MHZ        temps simule a MHZ (ex. 25) au lieu de la vitesse du PC (sans -mc2 ni -ncu)
+#   -c CYCLES     cycles par acces memoire en temps simule (defaut 4)
+#   -l MOS        debit des liens en Mo/s en temps simule (ex. 1.7)
+#   -m BITS       memoire de chaque noeud : 22 = 4 Mo (defaut), 23 = 8 Mo
+#   -n            pas de fenetre pour l'ecran de la GDS-II
+#   -d SECONDES   duree maximale (defaut : illimitee en interactif)
+#   -H DOSSIER    dossier du PC partage avec Helios, qui le voit comme /home
+#                 (lecture et ecriture). Sans -H : aucun partage
+#
+# X Window sur la GDS-II : taper startx au prompt d'Helios (tous les reseaux sauf -un).
+#
+# Reseau -mc2 (reseau/mc2.net, helios/etc/mc2.rm), d'apres DOOM3X10.DSC :
+#   b004 racine (le PC), 00-31 grille, 1100 1200 1300 VPU, gds2 la GDS-II
+# Reseau -ncu (reseau/mc2ncu.net et .ncu, helios/etc/mc2ncu.rm) : les memes noeuds,
+#   sans cablage fixe. NCUJOURNAL=1 ./HELIOS.SH -ncu montre ce que fait le NCM.
+#
+# Reseau normal (reseau/six.net, helios/etc/six.rm) :
+#   /Cluster/00      racine, le PC sur son lien 0 (le shell)
+#   /Cluster/01-04   anneau par les liens 2 et 3 (la session est sur 01)
+#   /Cluster/05      GDS-II : T800, 2 Mo de DRAM, 2 Mo de VRAM, G300,
+#                    reliee aux quatre par leur lien 1
+# L'ecran de la GDS-II s'affiche dans une fenetre ; la derniere image reste dans
+# ecran/gds.ppm.
+# Les fichiers ecrits sous Helios dans /helios vont dans le dossier helios/,
+# ceux ecrits dans /home dans le dossier donne par -H.
+#
+# Copyright (c) 2026 Damien Carlier. Licence MIT (fichier LICENSE).
+
+ICI=$(cd "$(dirname "$0")" && pwd)
+mode=interactif; cmds=; net=six; mem=22; fenetre=1; duree=; maison=
+unset T4MHZ T4MEMCYC T4LIEN T4C004
+while [ $# -gt 0 ]; do
+  case $1 in
+    -un) net=un; fenetre=0; shift;;
+    -mc2) net=mc2; shift;;
+    -ncu) net=mc2ncu; shift;;
+    -doom) mode=doom; mem=23; opt='"-framelog /helios/doom/gds.log"'; shift;;
+    -doomfps) mode=doom; mem=23; opt='"-f"'; shift;;
+    -f) mode=fichier; cmds=$2; shift 2;;
+    -t) export T4MHZ=$2; shift 2;;
+    -c) export T4MEMCYC=$2; shift 2;;
+    -l) export T4LIEN=$2; shift 2;;
+    -m) mem=$2; shift 2;;
+    -n) fenetre=0; shift;;
+    -d) duree=$2; shift 2;;
+    -H) [ $# -ge 2 ] || { echo "-H : donner un dossier, ex. -H ~/partage-helios" >&2; exit 2; }
+        maison=$2; shift 2;;
+    -h|--help) sed -n '2,/^# Copyright/p' "$0" | sed '$d'; exit 0;;
+    *) echo "option inconnue : $1 (./HELIOS.SH -h)" >&2; exit 2;;
+  esac
+done
+[ "$mode" = fichier ] && [ ! -f "$cmds" ] && { echo "pas de fichier $cmds" >&2; exit 2; }
+for b in t4 hote ncu; do [ -x "$ICI/bin/$b" ] || { echo "bin/$b absent : lancer make" >&2; exit 2; }; done
+[ -f "$ICI/helios/etc/six.map" ] || { echo "Helios absent : lancer ./installe-helios.sh" >&2; exit 2; }
+[ "$mode" = doom ] && [ ! -d "$ICI/helios/doom" ] &&
+  { echo "-doom : pas de dossier helios/doom (DOOM compile sous Helios, a fournir)" >&2; exit 2; }
+
+[ $net = un ] && [ "$mode" = doom ] && { echo "-doom demande la GDS-II : enlever -un" >&2; exit 2; }
+[ "$mode" = doom ] && [ $net != six ] &&
+  { echo "-doom et -doomfps marchent sur le reseau de 6 noeuds : enlever -mc2 ou -ncu" >&2; exit 2; }
+
+[ -n "$T4MHZ" ] && [ $net != six ] && [ $net != un ] &&
+  { echo "-t (temps simule) marche sur le reseau de 6 noeuds : enlever -mc2 ou -ncu" >&2; exit 2; }
+
+if [ -n "$maison" ]; then
+  [ -d "$maison" ] || { echo "-H : pas de dossier $maison (le creer d'abord : mkdir)" >&2; exit 2; }
+  maison=$(cd "$maison" && pwd -P)
+  echo "Dossier partage : $maison = /home sous Helios (lecture et ecriture)"
+  case "$(cd "$HOME" 2>/dev/null && pwd -P)/" in "${maison%/}"/*)
+    echo "ATTENTION : il contient tout votre dossier personnel, cles et mots de passe compris." >&2;; esac
+else echo "Aucun dossier du PC partage (option -H DOSSIER pour en donner un)"; fi
+
+ncu=; attente=12
+case $net in
+  un)  noeud=1;  gds=;     pc=00;   ns=;;
+  six) noeud=6;  gds=05;   pc=00;   ns=startns;;
+  mc2*) noeud=37; gds=gds2; pc=b004; ns=startns.64;;    # startns : 20 processeurs au plus
+esac
+if [ $net = un ]; then   # un noeud : pas de serveur de reseau, login directement
+  printf 'console /window console\nrun -e /helios/bin/login login\n' > "$ICI/helios/etc/initrc"
+else
+  printf 'console /window console\nrun -e /helios/bin/%s startns -r /helios/etc/%s.map\nwaitfor /sm\nrun -e /helios/bin/newuser newuser\n' \
+    $ns $net > "$ICI/helios/etc/initrc"
+fi
+echo "set gds=$gds" > "$ICI/helios/etc/gdsnode"
+
+mkdir -p "$ICI/ecran"
+# image en memoire (/dev/shm) pendant la seance : elle est reecrite 20 fois par seconde
+if [ -d /dev/shm ] && [ -w /dev/shm ]; then tmp=$(mktemp -d /dev/shm/helios-emu.XXXXXX) || exit 1
+else tmp=$(mktemp -d) || exit 1; fi
+export T4GDS="$tmp" T4GDSNODE=$noeud T4GDSHZ=20
+[ $net = un ] && unset T4GDS T4GDSNODE
+[ $net = mc2ncu ] && { ncu=1; attente=20; }
+reseau=$tmp/reseau; tube=$tmp/tube
+cp "$ICI/reseau/$net.net" "$reseau"
+mkfifo "$tube"
+voir=
+fin() { [ -n "$voir" ] && kill "$voir" 2>/dev/null; [ -f "$tmp/gds.ppm" ] && cp "$tmp/gds.ppm" "$ICI/ecran/"
+  rm -rf "$tmp"; }
+trap fin EXIT
+trap 'exit 130' INT TERM
+
+sans_fenetre() { [ $net = un ] || export T4GDS="$ICI/ecran" T4GDSHZ=5; }   # image dans ecran/, 5 fois par seconde
+
+# Fenetre de l'ecran : python3 et tkinter (paquet python3-tk sous Mint).
+if [ $fenetre = 1 ]; then
+  if python3 -c 'import tkinter' 2>/dev/null && [ -n "$DISPLAY$WAYLAND_DISPLAY" ]; then
+    python3 "$ICI/outils/ecran.py" "$tmp" "$tube" &
+    voir=$!
+  else
+    echo "(pas de fenetre : installer python3-tk, ou ouvrir ecran/gds.ppm)" >&2
+    sans_fenetre
+  fi
+else sans_fenetre; fi
+
+lance() { "$ICI/bin/hote" -t "$ICI/bin/t4" -n "$reseau" -r "$ICI/helios" ${maison:+-H "$maison"} -m "$mem" -X "$tube" -R $pc \
+  ${ncu:+-N "$ICI/bin/ncu" -C "$ICI/reseau/$net.ncu"} ${duree:+-T $duree} "$@"; }
+case $mode in
+  interactif)
+    case $net in un) n=1;; six) n=6;; mc2*) n=37;; esac
+    echo "Helios sur $n T800 emules. Au login, taper : root    (pour finir : Ctrl-C)"
+    [ $net = un ] || echo "X Window sur la GDS-II : taper ensuite  startx"
+    lance -i 1e9;;
+  fichier)
+    { printf "@$attente\nroot\n@3\n"; cat "$cmds"; } | lance;;
+  doom)
+    { printf '@12\nroot\n@3\n'
+      echo 'set path=(. /helios/bin)'
+      echo 'cd /helios/doom'
+      echo "cdl -o doom4 gds/doom4.cdl $opt \"-vtime\""
+      echo 'set cdl'
+      echo 'doom4'
+    } | lance
+    if [ -n "$voir" ] && kill -0 "$voir" 2>/dev/null; then
+      echo "Derniere image dans la fenetre : la fermer pour finir."
+      wait "$voir"; voir=
+    fi;;
+esac

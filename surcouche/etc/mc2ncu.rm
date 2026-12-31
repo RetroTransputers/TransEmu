@@ -1,0 +1,45 @@
+network /Cluster {
+	reset { driver; ; pa_ra.d }
+
+	processor b004	{ ~IO, , ~1100,; System; }
+	processor IO	{ ~b004; IO; }
+	{
+	configure { driver; inmos:MC2/32-2; pa_c.d }
+	processor 00	{ ~09, ~06, ~01, ~05; }
+	processor 01	{ ~00, ~07, ~02, ~06; }
+	processor 02	{ ~01, ~08, ~03, ~07; }
+	processor 03	{ ~02, ~09, ~04, ~08; }
+	processor 04	{ ~03, ~05, ~1100, ~09; }
+	processor 05	{ ~30, ~00, ~06, ~04; }
+	processor 06	{ ~05, ~01, ~07, ~00; }
+	processor 07	{ ~06, ~02, ~08, ~01; }
+	processor 08	{ ~07, ~03, ~09, ~02; }
+	processor 09	{ ~08, ~04, ~00, ~03; }
+	processor 10	{ ~19, ~16, ~11, ~15; }
+	processor 11	{ ~10, ~17, ~12, ~16; }
+	processor 12	{ ~11, ~18, ~13, ~17; }
+	processor 13	{ ~12, ~19, ~14, ~18; }
+	processor 14	{ ~13, ~15, ~1200, ~19; }
+	processor 15	{ ~30, ~10, ~16, ~14; }
+	processor 16	{ ~15, ~11, ~17, ~10; }
+	processor 17	{ ~16, ~12, ~18, ~11; }
+	processor 18	{ ~17, ~13, ~19, ~12; }
+	processor 19	{ ~18, ~14, ~10, ~13; }
+	processor 20	{ ~29, ~26, ~21, ~25; }
+	processor 21	{ ~20, ~27, ~22, ~26; }
+	processor 22	{ ~21, ~28, ~23, ~27; }
+	processor 23	{ ~22, ~29, ~24, ~28; }
+	processor 24	{ ~23, ~25, ~1300, ~29; }
+	processor 25	{ ~31, ~20, ~26, ~24; }
+	processor 26	{ ~25, ~21, ~27, ~20; }
+	processor 27	{ ~26, ~22, ~28, ~21; }
+	processor 28	{ ~27, ~23, ~29, ~22; }
+	processor 29	{ ~28, ~24, ~20, ~23; }
+	processor 30	{ ~05, ~31, ~15, ; }
+	processor 31	{ ~25, ~30, , ; }
+	processor 1100	{ ~b004, ~1200, ~04, ~gds2; }
+	processor 1200	{ ~gds2, ~1100, ~14, ~1300; }
+	processor 1300	{ , ~1200, ~24, ~gds2; }
+	processor gds2	{ ~1200, ~1100, , ~1300; memory 2097152; attrib pin=1400; }
+	}
+}

@@ -1,0 +1,6 @@
+console /window console
+run -e -w /helios/local/bin/ncmcfg ncmcfg -l 3 /helios/etc/doom3x10.dsc
+run -e -w /helios/local/bin/ncmcfg ncmcfg -l 3 -c /helios/etc/doom3x10.dsc
+run -e /helios/bin/startns.64 startns -r /helios/etc/mc2cfg.map
+waitfor /sm
+run -e /helios/bin/newuser newuser

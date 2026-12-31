@@ -1,0 +1,22 @@
+# X Window sur la GDS-II : taper  startx  au prompt (alias de "source /helios/startx").
+# Version d'origine d'Helios 1.31 : /helios/startx.org
+# /helios/etc/gdsnode donne le nom du noeud de la GDS-II (ecrit par HELIOS.SH).
+source /helios/etc/gdsnode
+echo serveur X sur le noeud $gds
+# notcp : pas de reseau TCP/IP ici, sinon le serveur attend /internet longtemps
+remote -d $gds /helios/bin/Xhelios notcp
+waitfor /$gds/X0
+setenv DISPLAY helios:0
+set path = ( . /helios/local/bin /helios/bin /helios/bin/X11 )
+rehash
+xrdb -nocpp -load /helios/Xdefaults
+xsetroot -solid SteelBlue
+echo gestionnaire de fenetres
+twm >& /null &
+sleep 4
+# X est pret : la souris et le clavier peuvent commencer (voir src/hote/hote.c)
+ls /IO/mouse >& /null
+xclock -g 160x160+840+20 &
+echo terminal
+xterm -g 80x24+20+60 >& /null &
+echo X est lance. Autres programmes : xcalc, xeyes, oclock, xlogo, ico, xmandel ...

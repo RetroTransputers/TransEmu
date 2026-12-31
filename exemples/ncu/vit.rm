@@ -1,0 +1,8 @@
+network /Cluster {
+	reset { driver; ; null_ra.d }
+	processor b004	{ ~IO, , ~00,; }
+	processor IO	{ ~b004; IO; }
+	processor 00	{ ~b004, ~01, , ; }
+	processor 01	{ ~02, ~00, , ; }
+	processor 02	{ ~01, , , ; }
+}

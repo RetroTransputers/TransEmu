@@ -1,0 +1,13 @@
+network /Cluster {
+	reset { driver; ; pa_ra.d }
+	processor b004	{ ~IO, , ~01,; System; }
+	processor IO	{ ~b004; IO; }
+	{
+	configure { driver; debug:inmos:MC2/32-2; pa_c.d }
+	processor 01	{ ~02, ~b004, ~04, ~05; }
+	processor 02	{ ~03, ~01, ~05, ; }
+	processor 03	{ ~04, ~02, , ; }
+	processor 04	{ ~05, ~03, ~01, ; }
+	processor 05	{ ~01, ~04, , ~02; }
+	}
+}

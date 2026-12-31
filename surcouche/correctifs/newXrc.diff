@@ -1,0 +1,65 @@
+--- newxrc
++++ newXrc
+@@ -14,17 +14,32 @@
+ #
+ # choose the value that most closly match your monitor and then adjust
+ # to taste ....
+-#
+-# 1024 x 1024 (eg Philips)
++
++
++
++# 1024 x 768 (eg LCD)
+ #
+ screen_width  = 1024
+-screen_height = 1024
++screen_height = 768
+ video_clock   = 85    #MHz
+ line_time     = 338
+ half_sync     = 17
+ back_porch    = 43
+ v_sync        = 6
+ v_blank       = 56
++transfer_delay = 21
++
++#
++# 1024 x 1024 (eg Philips)
++#
++#screen_width  = 1024
++#screen_height = 1024
++#video_clock   = 60    #MHz
++#line_time     = 336
++#half_sync     = 17
++#back_porch    = 40
++#v_sync        = 12
++#v_blank       = 52
+ #
+ # 1280 x 1024 (eg Hitachi)
+ #
+@@ -215,7 +230,7 @@
+ # to correctly place the X server.
+ #
+ 
+-processor            	= 00
++processor               = 05
+ progname		= /helios/bin/Xhelios
+ 
+ #
+@@ -236,7 +251,7 @@
+ # as the third button.  (The default value for this variable is 2).
+ #
+ 
+-# num_mouse_buttons = 2
++num_mouse_buttons = 3
+ 
+ #
+ # The auto_repeat_filter is a list of keys which should not be
+@@ -266,7 +281,7 @@
+ # This entry must appear in the newXrc file
+ #
+ 
+-hardware_device		= newG300.d
++hardware_device         = /helios/lib/newgds2.d
+ 
+ #
+ # Similarly the 'keyboard_device' and 'mouse_device' keywords can

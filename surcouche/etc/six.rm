@@ -1,0 +1,11 @@
+network /Cluster {
+	reset { driver; ; null_ra.d }
+
+	processor 00	{ ~IO, ~01, ~02, ~03; }
+	processor 01	{ ~00, ~05, ~02, ~04; }
+	processor 02	{ ~00, ~05, ~03, ~01; }
+	processor 03	{ ~00, ~05, ~04, ~02; }
+	processor 04	{ , ~05, ~01, ~03; }
+	processor 05	{ ~01, ~02, ~03, ~04; memory 2097152; }
+	processor IO	{ ~00      ; IO; }
+}

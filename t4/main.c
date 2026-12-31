@@ -49,6 +49,8 @@ typedef intptr_t pid_t;
 #endif
 #include "t4debug.h"
 #include "processor.h"
+#include "gds.h"
+#include "ncu_t4.h"
 #include "netcfg.h"
 
 #ifdef __MWERKS__
@@ -255,6 +257,7 @@ int main (int argc, char **argv)
 	/* Create some menus, etc. */
 	menu ();
 #endif
+	ncu_args (argv);
 	if (argc<2)
 	{
 		printf("\n");
@@ -609,6 +612,11 @@ int main (int argc, char **argv)
 		exit (-1);
 	}
 
+        /* GDS-II emulee : 2 Mo de DRAM + 2 Mo de VRAM (Helios ne connait que la DRAM). */
+        gds_init ();
+        if (GdsOn)
+                membits = 22;
+
         /* Recalculate external memory settings, when membits set. */
         if (membits)
         {
@@ -741,7 +749,7 @@ int main (int argc, char **argv)
                 {
                         if (verbose)
                                 printf ("-I-EMU414: Node%d waiting for bootstrap code... (%d)\n", nodeid < 0 ? 0 : nodeid, temp);
-                } while ((temp++ < 60) && (0 == linkcomms ("boot", TRUE, LTO_BOOT)));
+                } while ((temp++ < 60 || (NcuOn && (temp = 2))) && (0 == linkcomms ("boot", TRUE, LTO_BOOT)));
                 if (temp > 60)
                 {
                         printf ("-E-EMU414: Failed to get bootstrap code!\n");

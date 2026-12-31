@@ -1,0 +1,10 @@
+essai de vitesse : 0-1 en direct (lien 2), 0-2 par un C004 (lien 3)
+une ligne de commentaire de plus
+PROCESSOR 0 10000
+PROCESSOR 1 0
+PROCESSOR 2 1
+PROCESSOR 3 2
+LINK 10000 0, 0 0
+LINK 0 1, 1 1
+LINK 1 0, 2 0
+LINK 0 3, 2 3

@@ -124,7 +124,10 @@ typedef struct _Channel_ {
         int  sock;
         char url[MAX_CHANNEL_URL];
         u_char *schbuf;
+        int  schoff; /* octets deja lus du paquet en cours */
         uint64_t IOBytes;
+        uint64_t BusyUs;  /* temps simule : lien occupe jusqu'a (cycles.c) */
+        int  Pending;     /* transfert fini, processus a relancer a BusyUs */
 } Channel;
 
 typedef struct _LinkIface_ {
@@ -166,7 +169,6 @@ void deschedule    (void);
 void D_check       (void);
 void interrupt     (void);
 void insert        (uint32_t);
-void purge_timer   (void);
 INLINE void update_time   (void);
 uint32_t word (uint32_t);
 void     writeword     (uint32_t, uint32_t);

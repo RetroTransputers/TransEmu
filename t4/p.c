@@ -92,6 +92,9 @@ int shlink_free (void){return EINVAL;}
 #include "arithmetic.h"
 #include "server.h"
 #include "opcodes.h"
+#include "cycles.h"
+#include "gds.h"
+#include "ncu_t4.h"
 #ifdef __MWERKS__
 #include "mac_input.h"
 #endif
@@ -123,6 +126,12 @@ uint32_t word_int (uint32_t);
 
 /* Registers. */
 uint32_t IPtr;
+
+/* Profil par adresse (T4PCPROF=prefixe) : cycles x4 de chaque mot de code,
+   ecrits avec une copie de la memoire dans prefixe.<noeud>.pc et .mem. */
+uint64_t *PcProf, PcProfCyc;
+uint32_t PcProfLast;
+void pcprof_ecrit (void);
 uint32_t WPtr;
 uint32_t AReg;
 uint32_t BReg;
@@ -169,13 +178,14 @@ uint32_t m2dLength;             /* move2d length (no. of rows) */
 /* Other registers. */
 uint32_t ClockReg[2];
 uint32_t TNextReg[2];
-uint32_t TPtrLoc[2];            /* XXX 0x80000024 0x80000028 */
+#define TPtrRd(p)               word_int (0x80000024 + 4 * (p))
+#define TPtrWr(p,v)             writeword_int (0x80000024 + 4 * (p), (v))
 
 uint32_t FPtrReg[2];
 uint32_t BPtrReg[2];
 
 #define ProcessQEmpty           ((NotProcess_p == FPtrReg[0]) && (NotProcess_p == FPtrReg[1]))
-#define TimerQEmpty             ((NotProcess_p == TPtrLoc[0]) && (NotProcess_p == TPtrLoc[1]))
+#define TimerQEmpty             ((NotProcess_p == TPtrRd(0)) && (NotProcess_p == TPtrRd(1)))
 
 uint32_t STATUSReg;             /* Processor flags: GotoSNPBit, HaltOnError, Error */
 
@@ -768,6 +778,8 @@ void update_tod (struct timeval *tp)
 static uint32_t BootLink = 0;
 static int CtrlByte = C_UNKNOWN;
 
+int channel_sendP (Channel *chan, u_char *data, int ndata, int doWait);
+
 int handleboot (Channel *chan, u_char *data, int ndata)
 {
         uint32_t address, value;
@@ -818,7 +830,7 @@ int handleboot (Channel *chan, u_char *data, int ndata)
                                 data[2] = value & 255; value >>= 8;
                                 data[3] = value & 255;
                                 outchan = &Link[chan->Link].Out;
-                                ndata = nn_send (outchan->sock, data, ndata, 0);
+                                ndata = channel_sendP (outchan, data, 4, TRUE);
                                 if (4 != ndata)
                                 {
                                         printf ("-E-EMU414: Failed to send %d bytes on Link%dOut (%s) @ handleboot()\n", ndata, outchan->Link, nn_strerror (nn_errno ()));
@@ -912,6 +924,28 @@ int channel_recvmemP (Channel *chan, u_char *data, int doMemWrite, int doWait)
         int ret;
         u_char *buf;
 
+        if (chan->schbuf && doMemWrite)
+        {
+                /* Un lien est un flux d'octets : le recepteur peut lire moins que le paquet. */
+                int avail = SCHLength(chan) - chan->schoff;
+                if (avail <= 0)
+                {
+                        errno = EAGAIN;
+                        return -1;
+                }
+                __sync_synchronize ();
+                ret = (uint32_t)avail > chan->Length ? (int)chan->Length : avail;
+                writebytes_int (chan->Address, &chan->schbuf[SCH_DATA + chan->schoff], ret);
+                chan->Address += ret; chan->Length -= ret;
+                chan->schoff += ret;
+                if (chan->schoff >= SCHLength(chan))
+                {
+                        chan->schoff = 0;
+                        __sync_synchronize ();
+                        SCHLength(chan) = 0;
+                }
+                return ret;
+        }
         buf = doMemWrite ? memrange (chan->Address, data, MAX_DATA) : data;
         ret = channel_recvP (chan, buf, doWait);
         if (ret < 0)
@@ -950,9 +984,15 @@ int channel_sendP (Channel *chan, u_char *data, int ndata, int doWait)
                         }
 #endif
                         memcpy (&chan->schbuf[SCH_DATA], data, ndata);
+                        __sync_synchronize ();
                         SCHLength(chan) = ndata;
                         ret = ndata;
                 }
+        }
+        else if (chan->sock < 0) /* unconnected link: nobody will ever acknowledge */
+        {
+                errno = EAGAIN;
+                ret = -1;
         }
         else
                 ret = nn_send (chan->sock, data, ndata, doWait ? 0 : NN_DONTWAIT);
@@ -1020,6 +1060,8 @@ int Psend_channel (Channel *chan, uint32_t address, uint32_t len)
         chan->Address = address;
         chan->Length  = len;
         PROFILE(chan->IOBytes += len);
+        if (NcuOn && chan->schbuf)
+                chan->schbuf = ncu_sortie (chan->Link);
         return channel_sendmemP (chan, FALSE) < 0;
 }
 
@@ -1078,6 +1120,33 @@ void alt_channel(Channel *chan)
 
 #define SCH_POLL        50
 
+/* Next byte of a shared memory link while waiting for the boot code. */
+static int boot_byte (Channel *chan, u_char *b)
+{
+        int wait;
+
+        for (wait = 0; 0 == SCHLength(chan); wait++)
+        {
+                if (wait > 600000) /* about 30 s */
+                        return FALSE;
+                if (wait > 2000)
+                {
+                        ncu_sonde ();
+                        usleep (SCH_POLL);
+                }
+        }
+        __sync_synchronize ();
+        *b = chan->schbuf[SCH_DATA + chan->schoff];
+        chan->schoff++;
+        if (chan->schoff >= SCHLength(chan))
+        {
+                chan->schoff = 0;
+                __sync_synchronize ();
+                SCHLength(chan) = 0;
+        }
+        return TRUE;
+}
+
 int linkcomms (char *where, int doBoot, int timeOut)
 {
         struct nn_pollfd pfd[8];
@@ -1097,6 +1166,32 @@ int linkcomms (char *where, int doBoot, int timeOut)
         if (nodeid < 0)
                 return 0;
 
+        if (NcuOn)
+                for (i = 0; i < 4; i++)
+                        if (Link[i].Out.schbuf)
+                                Link[i].Out.schbuf = ncu_sortie (i);
+
+        /* Temps simule : relancer les transferts finis dont le lien est libre. */
+        if (SimMHz && !doBoot)
+        {
+                uint64_t now = sim_now_us ();
+                SimLinkWaitUs = 0;
+                for (i = 0; i < 8; i++)
+                {
+                        Channel *c = (i & 1) ? &Link[i >> 1].In : &Link[i >> 1].Out;
+                        if (c->Pending && now >= c->BusyUs)
+                        {
+                                c->Pending = 0;
+                                linkWdesc = word (c->LinkAddress);
+                                reset_channel (c->LinkAddress);
+                                schedule (linkWdesc);
+                        }
+                        if ((c->Pending || c->Length) && c->BusyUs > now
+                            && (0 == SimLinkWaitUs || c->BusyUs < SimLinkWaitUs))
+                                SimLinkWaitUs = c->BusyUs;
+                }
+        }
+
         MSGDBG2 ("-I-EMUDBG: Link comms %s.\n", where);
         npfd = 0;
         poll = TRUE;
@@ -1106,7 +1201,10 @@ int linkcomms (char *where, int doBoot, int timeOut)
                         continue;
 
                 linkWdesc = word (Link[i].In.LinkAddress);
-                if (doBoot || (linkWdesc != NotProcess_p))
+                if (SimMHz && !doBoot && SimLinkUsPerByte[i] > 0
+                    && (Link[i].In.Pending || Link[i].In.BusyUs > sim_now_us ()))
+                        ;       /* lien d'entree encore occupe */
+                else if (doBoot || (linkWdesc != NotProcess_p))
                 {
                         /* Select only BootLink */
                         if (doBoot && BootLink)
@@ -1131,7 +1229,10 @@ int linkcomms (char *where, int doBoot, int timeOut)
                         continue;
 
                 linkWdesc = word (Link[i].Out.LinkAddress);
-                if ((linkWdesc != NotProcess_p) && Link[i].Out.Length)
+                if (SimMHz && SimLinkUsPerByte[i] > 0
+                    && (Link[i].Out.Pending || Link[i].Out.BusyUs > sim_now_us ()))
+                        ;       /* lien de sortie encore occupe */
+                else if ((linkWdesc != NotProcess_p) && Link[i].Out.Length)
                 {
                         pfd[npfd].fd = Link[i].Out.sock;
                         pfd[npfd].events = NN_POLLOUT;
@@ -1150,7 +1251,7 @@ int linkcomms (char *where, int doBoot, int timeOut)
         if (0 == npfd)
         {
                 MSGDBG ("-I-EMUDBG: No active channels.\n");
-                return 0;
+                return SimLinkWaitUs ? 1 : 0;   /* transfert en cours sur un lien bride */
         }
 #ifdef EMUDEBUG
         if (msgdebug || emudebug)
@@ -1161,7 +1262,7 @@ int linkcomms (char *where, int doBoot, int timeOut)
                         poll ? " (poll)" : "");
         }
 #endif
-        if (channels[0]->schbuf) /* shared channels? */
+        if (NULL != SharedLinks) /* shared channels? */
         {
                 timeOut *= 1000;
                 do
@@ -1173,7 +1274,7 @@ int linkcomms (char *where, int doBoot, int timeOut)
                                 if (pfd[i].events & NN_POLLIN)
                                         doadd = 0 != SCHLength(channels[i]);
                                 else
-                                        doadd = 0 == SCHLength(channels[i]);
+                                        doadd = channels[i]->schbuf && 0 == SCHLength(channels[i]);
                                 if (doadd)
                                 {
                                         pfd[i].revents = pfd[i].events;
@@ -1184,6 +1285,7 @@ int linkcomms (char *where, int doBoot, int timeOut)
                                 break;
                         if (timeOut)
                         {
+                                ncu_sonde ();
                                 usleep (SCH_POLL); timeOut -= SCH_POLL;
                                 if (timeOut < 0) timeOut = 0;
                         }
@@ -1217,6 +1319,27 @@ int linkcomms (char *where, int doBoot, int timeOut)
                         revents = NN_POLLIN;
                         if (doBoot || channels[i]->Length)
                         {
+                                if (doBoot && channels[i]->schbuf)
+                                {
+                                        do
+                                        {
+                                                int need = 1, got = 0;
+                                                while (got < need)
+                                                {
+                                                        if (!boot_byte (channels[i], &data[got]))
+                                                                return 0;
+                                                        if (0 == got++)
+                                                                need = 0 == data[0] ? 9 : 1 == data[0] ? 5 : 1 + data[0];
+                                                }
+                                                ret = handleboot (channels[i], data, need);
+                                        } while (data[0] < 2);
+                                        if (0 == ret)
+                                        {
+                                                CReg = BootLink;
+                                                return 1;
+                                        }
+                                        return 0;
+                                }
                                 ndata = ret = channel_recvmemP (channels[i], data, !doBoot, TRUE);
                                 if (doBoot)
                                 {
@@ -1237,6 +1360,20 @@ int linkcomms (char *where, int doBoot, int timeOut)
                 {
                         revents = NN_POLLOUT;
                         ndata = channel_sendmemP (channels[i], TRUE);
+                }
+                /* Temps simule : le lien reste occupe le temps des octets. */
+                if (SimMHz && ndata > 0 && SimLinkUsPerByte[channels[i]->Link] > 0)
+                {
+                        uint64_t now = sim_now_us ();
+                        if (channels[i]->BusyUs < now)
+                                channels[i]->BusyUs = now;
+                        channels[i]->BusyUs += (uint64_t) (ndata * (ncu_c004 (channels[i]->Link)
+                                ? SimC004UsPerByte : SimLinkUsPerByte[channels[i]->Link]) + 0.5);
+                        if (0 == channels[i]->Length)
+                        {
+                                channels[i]->Pending = 1;
+                                continue;
+                        }
                 }
                 /* Still processing message? */
                 if (channels[i]->Length)
@@ -1360,6 +1497,7 @@ void open_channel (uint32_t addr)
         chan->url[0] = '\0';
         chan->sock = -1;
         chan->schbuf = NULL;
+        chan->schoff = 0;
         chan->IOBytes = 0;
 
         if (serve && 0 == theLink) /* host link */
@@ -1378,15 +1516,16 @@ void open_channel (uint32_t addr)
                 {
                         if ((1 == nodeid) || (0 == maxnode))
                         {
-                                SharedLinks = shlink_alloc (NetConfigName, sharedSize + 1024);
+                                SharedLinks = shlink_alloc (NetConfigName, sharedSize + 4096 + ncu_octets ());
                                 if (SharedLinks)
-                                        memset (SharedLinks, 0, sharedSize + 1024);
+                                        memset (SharedLinks, 0, sharedSize + 4096 + ncu_octets ());
                         }
                         else
-                                SharedLinks = shlink_attach (NetConfigName, sharedSize + 1024);
+                                SharedLinks = shlink_attach (NetConfigName, sharedSize + 4096 + ncu_octets ());
                         if (NULL == SharedLinks)
                                 handler (-1);
                         SharedEvents = SharedLinks + sharedSize;
+                        ncu_init (SharedEvents + 4096, SharedLinks, nodeid);
                 }
                 if (chanIn)
                 {
@@ -1398,6 +1537,8 @@ void open_channel (uint32_t addr)
                                         chan->schbuf - SharedLinks,
                                         nodeid, theLink);
                 }
+                else if (NcuOn)         /* suit la table des NCU, voir linkcomms */
+                        chan->schbuf = ncu_sortie (theLink);
                 else if (0 == connectedNetLink(nodeid, theLink, &othernode, &otherlink))
                 {
                         nodeBase = SharedLinks + (othernode * 8 * SCH_SIZE);
@@ -1530,8 +1671,8 @@ void processor_state (void)
         printf ("\tBPtr1  queue)  #%08X\n", BPtrReg[1]);
         printf ("\tFPtr0 (High    #%08X\n", FPtrReg[0]);
         printf ("\tBPtr0  queue)  #%08X\n", BPtrReg[0]);
-        printf ("\tTPtr1 (Timer   #%08X\n", TPtrLoc[1]);
-        printf ("\tTPtr0  queues) #%08X\n", TPtrLoc[0]);
+        printf ("\tTPtr1 (Timer   #%08X\n", TPtrRd(1));
+        printf ("\tTPtr0  queues) #%08X\n", TPtrRd(0));
 }
 
 void save_dump (void)
@@ -1645,8 +1786,8 @@ void init_processor (void)
 
         IPtr = MemStart;
         CReg = Link0In;
-        TPtrLoc[0] = NotProcess_p;
-        TPtrLoc[1] = NotProcess_p;
+        TPtrWr(0, NotProcess_p);
+        TPtrWr(1, NotProcess_p);
         ClearInterrupt; /* XXX not required ??? */
 
         /* Init TOD. */
@@ -1767,6 +1908,19 @@ void mainloop (void)
 	timeslice = 0;
 	Timers = TimersStop;
 
+        {
+                static int fait = 0;
+                if (!fait)
+                {
+                        fait = 1;
+                        cycles_init ();
+                        if (SimMHz)
+                        {
+                                delayCount1 = 32;
+                                atexit (cycles_report);
+                        }
+                }
+        }
 
         islot = MAX_ICACHE;
         PROFILE(update_tod (&StartTOD));
@@ -1816,7 +1970,8 @@ void mainloop (void)
                         printf ("-I-EMU414: Icache miss @ #%08X\n", IPtr);
 #endif
 
-FetchNext:      Instruction = byte_int (IPtr);
+FetchNext:      Instruction = (INT32(IPtr) < INT32(ExtMemStart)) ? core[IPtr & MemByteMask]
+                                                               : mem[IPtr & MemByteMask];
 	        Icode = Instruction & 0xf0;
 	        Idata = Instruction & 0x0f;
 	        OReg  = OReg | Idata;
@@ -1854,7 +2009,7 @@ FetchNext:      Instruction = byte_int (IPtr);
                         u_short code0 = Icache[pslot].Pcode;
                         u_short code1 = ProfileCode (Icode, OReg);
                         Icache[islot].Pcode = code1;
-                        if ((i = combinations[(code0 << 10) + code1])
+                        if (!SimMHz && (i = combinations[(code0 << 10) + code1])
                                 && (Icache[pslot].NextIPtr == (Icache[islot].IPtr - 1)))
                         {
                                 i--;
@@ -1968,6 +2123,23 @@ ExecuteInstr:
 	if (profiling && (0xF0 != Icode))
 		add_profile (Icode);
 #endif
+
+        if (SimMHz)
+        {
+                uint32_t debut = Icache[islot].IPtr;
+                uint32_t pfx   = Icache[islot].NextIPtr - debut;
+                SimInstr++;
+                SimCyc4 += 4 * (uint64_t) (pfx + cycles_instr (Icode, OReg, AReg, BReg,
+                                        FAReg.length == FP_REAL64, ClockReg[ProcPriority]));
+                if (INT32(debut) >= INT32(ExtMemStart))
+                        SimCyc4 += (uint64_t) SimExtPen * (pfx + 1);
+                if (PcProf)
+                {
+                        PcProf[PcProfLast] += SimCyc4 - PcProfCyc;
+                        PcProfCyc = SimCyc4;
+                        PcProfLast = (debut & MemWordMask) >> 2;
+                }
+        }
 
 	switch (Icode)
 	{
@@ -4448,6 +4620,8 @@ void Enqueue (uint32_t wptr, uint32_t pri)
 }
 
 /* Add a process to the relevant priority process queue. */
+void purge_timer (uint32_t wptr, int prio);
+
 void schedule (uint32_t wdesc)
 {
         uint32_t wptr, pri;
@@ -4476,7 +4650,7 @@ void schedule (uint32_t wdesc)
         /* !!! XXX - READ OF NOT INITIALIZED MEMORY !!! */
 	temp = word_int (index (wptr, State_s));
 	if (temp == Ready_p)
-		purge_timer ();
+		purge_timer (wptr, pri);
 
         if (HiPriority == ProcPriority)
         {
@@ -4630,6 +4804,7 @@ int start_process (void)
         ClearGotoSNP;
 
 	/* Second, handle any host link communication. */
+encore:
         do
         {
                 active = TRUE;
@@ -4657,9 +4832,11 @@ int start_process (void)
                 }
 
                 if (Idle && ProcessQEmpty && TimerQEmpty)
-                        links_active = (0 != linkcomms ("idle", FALSE, LTO_BOOT));
+                        links_active = (0 != linkcomms ("idle", FALSE, sim_sync_on () ? 1 : LTO_BOOT));
                 else
-                        links_active = (0 != linkcomms ("running", FALSE, LTO_COMM));
+                        /* noeud au repos : dormir 50 us au lieu de tourner a vide. Pas en temps
+                           simule : les delais d'amorcage d'Helios y seraient depasses. */
+                        links_active = (0 != linkcomms ("running", FALSE, (!SimMHz && Idle && ProcessQEmpty) ? 1 : LTO_COMM));
                 active = active || links_active;
                 if (!Idle)
                 {
@@ -4669,7 +4846,7 @@ int start_process (void)
 
 		/* Check timer queue, update timers. */
                 active = active || (!TimerQEmpty);
-                if (++count1 > delayCount1)
+                if (++count1 > delayCount1 || (Idle && !SimMHz) || sim_sync_on ())
 		        update_time ();
                 if (!Idle)
                 {
@@ -4683,6 +4860,12 @@ int start_process (void)
                 }
         } while (active);
 
+        if (!active && NcuOn)   /* plus rien a faire : attendre un reset */
+        {
+                usleep (1000);
+                ncu_sonde ();
+                goto encore;
+        }
         if (!active)
         {
                 printf ("-E-EMU414: Node%d Error - stopped no Link/Process/Timer activity!\n", nodeid < 0 ? 0 : nodeid);
@@ -4818,13 +5001,13 @@ void insert (uint32_t time)
 
 	writeword (index (WPtr, Time_s), (time + 1));
 
-        ptr = TPtrLoc[ProcPriority];
+        ptr = TPtrRd(ProcPriority);
 	if (ptr == NotProcess_p)
 	{
 		/* Empty list. */
 		/*writeword (ptr, WPtr); Strange! */
 		writeword (index (WPtr, TLink_s), NotProcess_p);
-                TPtrLoc[ProcPriority] = WPtr;
+                TPtrWr(ProcPriority, WPtr);
 	}
 	else
 	{
@@ -4834,7 +5017,7 @@ void insert (uint32_t time)
 		{
 			/* Put in front of first entry. */
 			writeword (index (WPtr, TLink_s), ptr);
-                        TPtrLoc[ProcPriority] = WPtr;
+                        TPtrWr(ProcPriority, WPtr);
 		}
 		else
 		{
@@ -4848,7 +5031,7 @@ void insert (uint32_t time)
 				ptr = nextptr;
 				nextptr = word (index (ptr, TLink_s));
 				if (nextptr != NotProcess_p)
-					timetemp = word (index (ptr, Time_s));
+					timetemp = word (index (nextptr, Time_s));
 			}
 
 			/* Insert into list. */
@@ -4858,59 +5041,41 @@ void insert (uint32_t time)
 	}
 }
 
-/* Purge a process from the timer queue, if it is there. */
-void purge_timer (void)
+/* Remove a process from the timer queue, if it is there. */
+void purge_timer (uint32_t wptr, int prio)
 {
-        uint32_t ptr;
-	uint32_t oldptr;
+        uint32_t ptr, oldptr;
 
-        if (Idle)
-                return;
-
-	/* Delete any entries at the beginning of the list. */
-	while (TPtrLoc[ProcPriority] == WPtr)
-	{
-	        TPtrLoc[ProcPriority] = word (index (WPtr, TLink_s));
-	}
-
-	ptr = TPtrLoc[ProcPriority];
-	oldptr = ptr;
-
-	/* List exists. */
-	while (ptr != NotProcess_p)
-	{
-		if (ptr == WPtr)
-		{
-			ptr = word (index (ptr, TLink_s));
-			writeword (index (oldptr, TLink_s), ptr);
-		}
-		else
-		{
-			oldptr = ptr;
-			ptr = word (index (ptr, TLink_s));
-		}
-	}	
+        ptr = TPtrRd(prio);
+        oldptr = NotProcess_p;
+        while (ptr != NotProcess_p)
+        {
+                uint32_t next = word_int (index (ptr, TLink_s));
+                if (ptr == wptr)
+                {
+                        if (oldptr == NotProcess_p)
+                                TPtrWr(prio, next);
+                        else
+                                writeword_int (index (oldptr, TLink_s), next);
+                        return;
+                }
+                oldptr = ptr;
+                ptr = next;
+        }
 }
-
 
 void schedule_timerq (int prio)
 {
-        uint32_t temp3;
+        uint32_t ptr;
 
-        /* IntEnabled is always TRUE. */
-        if ((TPtrLoc[prio] != NotProcess_p)
-                /* && ((ProcPriority == HiPriority) || IntEnabled) */
-           )
+        while ((ptr = TPtrRd(prio)) != NotProcess_p)
         {
-	        temp3 = word (index (TPtrLoc[prio], Time_s));
-		while ((INT32(ClockReg[prio] - temp3) > 0) && (TPtrLoc[prio] != NotProcess_p))
-		{
-		        schedule (TPtrLoc[prio] | prio);
-
-			TPtrLoc[prio] = word (index (TPtrLoc[prio], TLink_s));
-                        if (TPtrLoc[prio] != NotProcess_p)
-			        temp3 = word (index (TPtrLoc[prio], Time_s));
-		}
+                if (INT32(ClockReg[prio] - word_int (index (ptr, Time_s))) <= 0)
+                        break;
+                TPtrWr(prio, word_int (index (ptr, TLink_s)));
+                if (word_int (index (ptr, State_s)) == Waiting_p)
+                        writeword_int (index (ptr, State_s), Ready_p);
+                schedule (ptr | prio);
         }
 }
 
@@ -4922,6 +5087,138 @@ INLINE void update_time (void)
 
 	/* Move timers on if necessary, and increment timeslice counter. */
 	count1 = 0;
+        gds_tick ();
+        ncu_sonde ();
+
+        if (SimMHz)
+        {
+                static uint64_t dernier = 0;
+                static int sync_fait = 0;
+                uint64_t maintenant, borne = ~(uint64_t) 0;
+                int tous_repos = 1;
+
+                if (!sync_fait)
+                {
+                        sync_fait = 1;
+                        sim_sync_init (SharedEvents ? SharedEvents + 128 : NULL, nodeid, maxNodeID ());
+                        if (sim_sync_on ())
+                        {
+                                /* noeud amorce apres les autres : partir de leur temps */
+                                uint64_t m = sim_sync_min (NULL);
+                                uint64_t n = SimCyc4 / (4 * (uint64_t) SimMHz) + SimIdleUs;
+                                if (m != ~(uint64_t) 0 && m > n)
+                                        SimIdleUs += m - n;
+                        }
+                }
+                if (sim_sync_on ())
+                {
+                        borne = sim_sync_min (&tous_repos);
+                        if (borne != ~(uint64_t) 0)
+                                borne += SimSyncUs;
+                }
+                update_tod (&tv);
+                if (Idle)
+                {
+                        /* Repos : suivre l'horloge du PC (le serveur hote repond en temps
+                           reel), sans depasser le prochain reveil d'un timer. */
+                        uint64_t saut, d;
+                        uint32_t t;
+                        d = (tv.tv_sec  - LastTOD.tv_sec) * 1000000 +
+                            (tv.tv_usec - LastTOD.tv_usec);
+                        saut = d > 100000 ? 100000 : d;
+                        /* Reseau synchronise et un autre noeud travaille : sauter
+                           jusqu'a la borne (prochain timer ou retard permis). */
+                        if (!tous_repos)
+                                saut = 100000;
+                        if (SimLinkWaitUs)
+                        {
+                                uint64_t n = SimCyc4 / (4 * (uint64_t) SimMHz) + SimIdleUs;
+                                if (SimLinkWaitUs > n && SimLinkWaitUs - n > saut)
+                                        saut = SimLinkWaitUs - n;
+                        }
+                        if (TPtrRd(0) != NotProcess_p)
+                        {
+                                t = word_int (index (TPtrRd(0), Time_s));
+                                d = INT32(t - ClockReg[0]) > 0 ? (uint32_t) (t - ClockReg[0]) + 1 : 1;
+                                if (d < saut)
+                                        saut = d;
+                        }
+                        if (TPtrRd(1) != NotProcess_p)
+                        {
+                                t = word_int (index (TPtrRd(1), Time_s));
+                                d = INT32(t - ClockReg[1]) > 0 ? ((uint64_t) (uint32_t) (t - ClockReg[1]) + 1) * 64 : 64;
+                                if (d < saut)
+                                        saut = d;
+                        }
+                        if (borne != ~(uint64_t) 0)
+                        {
+                                uint64_t n = SimCyc4 / (4 * (uint64_t) SimMHz) + SimIdleUs;
+                                saut = n >= borne ? 0 : (borne - n < saut ? borne - n : saut);
+                        }
+                        SimIdleUs += saut;
+                }
+                LastTOD = tv;
+                maintenant = SimCyc4 / (4 * (uint64_t) SimMHz) + SimIdleUs;
+                if (sim_sync_on ())
+                {
+                        static int etait_repos = 0;
+                        if (etait_repos && !Idle)
+                        {
+                                /* reveille par un message : rattraper les noeuds occupes */
+                                uint64_t m = sim_sync_occupes ();
+                                if (m != ~(uint64_t) 0 && m > maintenant)
+                                {
+                                        SimIdleUs += m - maintenant;
+                                        maintenant = m;
+                                }
+                        }
+                        etait_repos = Idle;
+                        if (!Idle && maintenant > borne)
+                                sim_sync_attend (maintenant);
+                        else
+                        {
+                                uint64_t reveil = ~(uint64_t) 0, d;
+                                uint32_t t;
+                                if (Idle && TPtrRd(0) != NotProcess_p)
+                                {
+                                        t = word_int (index (TPtrRd(0), Time_s));
+                                        d = INT32(t - ClockReg[0]) > 0 ? (uint32_t) (t - ClockReg[0]) : 0;
+                                        reveil = maintenant + d;
+                                }
+                                if (Idle && TPtrRd(1) != NotProcess_p)
+                                {
+                                        t = word_int (index (TPtrRd(1), Time_s));
+                                        d = INT32(t - ClockReg[1]) > 0 ? (uint64_t) (uint32_t) (t - ClockReg[1]) * 64 : 0;
+                                        if (maintenant + d < reveil)
+                                                reveil = maintenant + d;
+                                }
+                                sim_sync_publie (maintenant, Idle, reveil);
+                        }
+                }
+                if (maintenant / 10000000 != dernier / 10000000)
+                {
+                        cycles_profile (0);
+                        pcprof_ecrit ();
+                }
+                if (getenv ("T4SIMDBG") && maintenant / 1000000 != dernier / 1000000)
+                        fprintf (stderr, "-I-EMUSIM: %llu s simulees, %llu instr, repos %llu us, Idle=%d TQ=%d/%d\n",
+                                 (unsigned long long) (maintenant / 1000000), (unsigned long long) SimInstr,
+                                 (unsigned long long) SimIdleUs, Idle, TPtrRd(0) != NotProcess_p, TPtrRd(1) != NotProcess_p);
+                if (getenv ("T4SIMDBG") && maintenant / 1000000 != dernier / 1000000)
+                {
+                        int k;
+                        for (k = 0; k < 4; k++)
+                                fprintf (stderr, "   lien %d : out len=%u pend=%d busy=%llu w=%08X | in len=%u pend=%d busy=%llu w=%08X sch=%d/%d\n", k,
+                                         Link[k].Out.Length, Link[k].Out.Pending, (unsigned long long) Link[k].Out.BusyUs, word_int (Link[k].Out.LinkAddress),
+                                         Link[k].In.Length, Link[k].In.Pending, (unsigned long long) Link[k].In.BusyUs, word_int (Link[k].In.LinkAddress),
+                                         Link[k].Out.schbuf ? SCHLength(&Link[k].Out) : -1, Link[k].In.schbuf ? SCHLength(&Link[k].In) : -1);
+                }
+                elapsed_usec = (unsigned long) (maintenant - dernier);
+                dernier = maintenant;
+                if (0 == elapsed_usec)
+                        return;
+                goto Avance;
+        }
 
         /* Check TOD clock, on UNIX ~ 1us resolution. */
         update_tod (&tv);
@@ -4948,6 +5245,7 @@ INLINE void update_time (void)
         /* Update last known TOD clock. */
         LastTOD = tv;
 
+Avance:
 	if (Timers == TimersGo)
                 ClockReg[0] += elapsed_usec;
 
@@ -4990,6 +5288,10 @@ INLINE void update_time (void)
 uint32_t word_int (uint32_t ptr)
 {
 	uint32_t result;
+        if (GDS_IO(ptr))
+                return gds_rd (ptr & ~3u);
+        if (SimMHz && !CoreAddr(ptr))
+                SimCyc4 += 4 * SimExtPen;
 #if BYTE_ORDER==1234
 #ifndef _MSC_VER
 #warning Using little-endian access!
@@ -5050,6 +5352,16 @@ uint32_t word (uint32_t ptr)
 /* Write a word to memory. */
 void writeword_int (uint32_t ptr, uint32_t value)
 {
+        if (NCU_IO(ptr) && ncu_ecrit (ptr & ~3u, value) && !GDS_IO(ptr))
+                return;
+        if (GDS_IO(ptr))
+        {
+                gds_wr (ptr & ~3u, value);
+                return;
+        }
+        GDS_VRAM(ptr);
+        if (SimMHz && !CoreAddr(ptr))
+                SimCyc4 += 4 * SimExtPen;
 #if BYTE_ORDER==1234
 #ifndef _MSC_VER
 #warning Using little-endian access!
@@ -5102,6 +5414,10 @@ void writeword (uint32_t ptr, uint32_t value)
 u_char byte_int (uint32_t ptr)
 {
 	u_char result;
+        if (GDS_IO(ptr))
+                return (u_char) (gds_rd (ptr & ~3u) >> (8 * (ptr & 3)));
+        if (SimMHz && !CoreAddr(ptr))
+                SimCyc4 += 4 * SimExtPen;
 
 	/* Get byte, ensuring memory reference is in range. */
         if (CoreAddr(ptr))
@@ -5128,6 +5444,11 @@ u_char byte (uint32_t ptr)
 /* Write a byte to memory. */
 INLINE void writebyte_int (uint32_t ptr, u_char value)
 {
+        if (GDS_IO(ptr))
+                return;         /* ecriture d'un octet dans un registre : ignoree */
+        GDS_VRAM(ptr);
+        if (SimMHz && !CoreAddr(ptr))
+                SimCyc4 += 4 * SimExtPen;
 	/* Write byte, ensuring memory reference is in range. */
         if (CoreAddr(ptr))
                 core[(ptr & MemByteMask)] = value;
@@ -5158,6 +5479,7 @@ INLINE u_char* memrange (uint32_t ptr, u_char *data, uint32_t len)
 INLINE void writebytes_int (uint32_t ptr, u_char *data, uint32_t len)
 {
         u_char *dst;
+        GDS_VRAM(ptr + len - 1);
 	/* Write byte, ensuring memory reference is in range. */
         if (CoreRange(ptr,len))
         {
@@ -5180,23 +5502,47 @@ INLINE void writebytes_int (uint32_t ptr, u_char *data, uint32_t len)
 }
 
 /* Move bytes to memory. */
+static void copie_montante (u_char *p, u_char *q, uint32_t len)
+{
+        if ((p > q) && (p < q + len))
+        {
+                uint32_t v;
+                for (; len >= 4; len -= 4, p += 4, q += 4)
+                {
+                        memcpy (&v, q, 4);
+                        memcpy (p, &v, 4);
+                }
+                while (len--)
+                        *p++ = *q++;
+        }
+        else
+                memmove (p, q, len);
+}
+
 INLINE void movebytes_int (uint32_t dst, uint32_t src, uint32_t len)
 {
         u_char *p, *q;
+
+        GDS_VRAM(dst + len - 1);
+
+        /* Attentes memoire : un mot lu et un mot ecrit par mot copie. */
+        if (SimMHz && !(CoreRange(src,len) && CoreRange(dst,len))
+                   && ExtMemAddr(src) == ExtMemAddr(dst))
+                SimCyc4 += 4 * (uint64_t) SimExtPen * (2 * ((len + 3) / 4));
 
 	/* Write byte, ensuring memory reference is in range. */
         if (CoreRange(src,len) && CoreRange(dst,len))
         {
                 p = core + (dst & MemByteMask);
                 q = core + (src & MemByteMask);
-                memmove (p, q, len);
+                copie_montante (p, q, len);
                 InvalidateRange (dst, len);
         }
         else if (ExtMemAddr(src) && ExtMemAddr(dst))
         {
                 p = mem + (dst & MemByteMask);
                 q = mem + (src & MemByteMask);
-                memmove (p, q, len);
+                copie_montante (p, q, len);
                 InvalidateRange (dst, len);
         }
         else
@@ -5388,5 +5734,53 @@ void print_profile (void)
 
                         fprintf (ProfileFile, "%s%s     %u\n", profmnemonic (i, buf1), profmnemonic (j, buf2), combinedprof[i][j]);
                 }
+        }
+}
+
+void pcprof_ecrit (void)
+{
+        static int pret;
+        const char *pre = getenv ("T4PCPROF");
+        char nom[1024];
+        FILE *f;
+        uint32_t i;
+        if (!pre)
+                return;
+        if (!pret)
+        {
+                pret = 1;
+                PcProf = calloc ((MemWordMask >> 2) + 1, sizeof *PcProf);
+                PcProfCyc = SimCyc4;
+                return;
+        }
+        if (!PcProf)
+                return;
+        /* T4PCPROFSNAP : aussi un instantane par ecriture (toutes les 10 s
+           simulees), prefixe.<noeud>.<n>.pc, a soustraire pour un intervalle */
+        if (getenv ("T4PCPROFSNAP"))
+        {
+                static int snap;
+                snprintf (nom, sizeof nom, "%s.%d.%03d.pc", pre, nodeid, snap++);
+                if ((f = fopen (nom, "w")))
+                {
+                        for (i = 0; i <= (MemWordMask >> 2); i++)
+                                if (PcProf[i])
+                                        fprintf (f, "%08X %llu\n", i << 2, (unsigned long long) (PcProf[i] / 4));
+                        fclose (f);
+                }
+        }
+        snprintf (nom, sizeof nom, "%s.%d.pc", pre, nodeid);
+        if ((f = fopen (nom, "w")))
+        {
+                for (i = 0; i <= (MemWordMask >> 2); i++)
+                        if (PcProf[i])
+                                fprintf (f, "%08X %llu\n", i << 2, (unsigned long long) (PcProf[i] / 4));
+                fclose (f);
+        }
+        snprintf (nom, sizeof nom, "%s.%d.mem", pre, nodeid);
+        if ((f = fopen (nom, "wb")))
+        {
+                fwrite (mem, 1, MemSize, f);
+                fclose (f);
         }
 }
