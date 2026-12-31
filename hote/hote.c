@@ -14,6 +14,9 @@
  * lecture et ecriture. Sans -H, pas de /home.
  * -X tube : /mouse et /keyboard, pour le serveur X (evenements lus dans ce tube nomme).
  * -R nom : nom du noeud racine dans la carte du reseau (00 par defaut).
+ * -m bits : memoire de chaque noeud (2^bits octets) ; T4MEM_<n> (variable d'environnement)
+ * la change pour le noeud t4 n, par exemple T4MEM_3=22 : 4 Mo pour le noeud 3 (chaque
+ * noyau Helios mesure lui-meme sa memoire au demarrage).
  * Une ligne "@8" au clavier fait attendre 8 secondes.
  * L'entree standard sert de clavier ; la sortie standard sert d'ecran.
  */
@@ -1040,18 +1043,29 @@ static void amorce(u32 memoire)
 	trace("configuration envoyee, %zu octets", n);
 }
 
+/* Memoire du noeud t4 n en bits : T4MEM_<n> si elle est donnee, sinon -m. */
+static const char *bits_noeud(int n, const char *bits)
+{
+	char v[24];
+	const char *e;
+	sprintf(v, "T4MEM_%d", n);
+	e = getenv(v);
+	return e && atoi(e) >= 16 && atoi(e) <= 30 ? e : bits;
+}
+
 static void lance_t4(const char *t4, int nx, const char *bits)
 {
 	int i;
 	for (i = 0; i <= nx; i++) {
 		char id[8];
+		const char *b = bits_noeud(i, bits);
 		if (i == 1) continue; /* le noeud 1, c'est nous */
 		sprintf(id, "%d", i);
 		if (!(fils[nfils] = fork())) {
 			int z = open("/dev/null", O_RDONLY);
 			dup2(z, 0);
 			dup2(2, 1);
-			execl(t4, "t4", "-s8", "-sl", "-sm", bits, "-sn", id, (char *)0);
+			execl(t4, "t4", "-s8", "-sl", "-sm", b, "-sn", id, (char *)0);
 			perror(t4);
 			_exit(1);
 		}
@@ -1130,7 +1144,7 @@ int main(int ac, char **av)
 	debut = maintenant();
 	if (ncu) lance_ncu(ncu, net, cablage, (volatile u32 *)(shm + taille - 4096));
 	lance_t4(t4, nx, bits);
-	amorce(1u << atoi(bits));
+	amorce(1u << atoi(bits_noeud(0, bits)));
 
 	for (;;) {
 		u8 p;

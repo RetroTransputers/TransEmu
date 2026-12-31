@@ -81,6 +81,8 @@ ce temps-là.
 |---|---|
 | `T4MHZ` | fréquence du T800 simulé (20, 25, 30...). Absente : vitesse du PC |
 | `T4MEMCYC` | cycles d'un accès à la mémoire externe (défaut 4 ; minimum du T800 : 3) |
+| `T4MHZ_<n>`, `T4MEMCYC_<n>` | la même chose pour le seul nœud t4 `<n>` (son numéro `-sn`), pour des nœuds de vitesses différentes dans un même réseau. Donner aussi `T4MHZ` : un nœud sans temps simulé ne prend pas part à la synchronisation |
+| `T4MEM_<n>` | mémoire du nœud t4 `<n>`, en bits (`22` : 4 Mo), à la place de `hote -m`. Chaque noyau Helios mesure lui-même sa mémoire au démarrage. Le nœud de la GDS-II a toujours 2 Mo de DRAM, plus sa VRAM |
 | `T4LIEN` | débit de chaque lien en Mo/s (ex. 1.7). Absente : liens instantanés |
 | `T4LIEN0` | débit du lien 0 (vers l'hôte), prioritaire sur `T4LIEN` |
 | `T4C004` | débit des liaisons faites par les NCU, à travers un C004 (défaut 1.3, à confirmer) |

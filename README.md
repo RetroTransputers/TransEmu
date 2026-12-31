@@ -80,6 +80,8 @@ the tables of the Transputer Databook (2nd ed., 1989, p. 203-208), and the Helio
 |---|---|
 | `T4MHZ` | frequency of the simulated T800 (20, 25, 30...). Unset: PC speed |
 | `T4MEMCYC` | cycles of an external memory access (default 4; T800 minimum: 3) |
+| `T4MHZ_<n>`, `T4MEMCYC_<n>` | the same for t4 node `<n>` only (its `-sn` number), for nodes of different speeds in one network. Set `T4MHZ` too: a node without simulated time does not take part in the synchronisation |
+| `T4MEM_<n>` | memory of t4 node `<n>`, in bits (`22`: 4 MB), instead of `hote -m`. Each Helios kernel measures its own memory when it starts. The GDS-II node always has 2 MB of DRAM, plus its VRAM |
 | `T4LIEN` | speed of each link in MB/s (e.g. 1.7). Unset: instant links |
 | `T4LIEN0` | speed of link 0 (to the host), overrides `T4LIEN` |
 | `T4C004` | speed of the connections made by the NCUs, through a C004 (default 1.3, to be confirmed) |

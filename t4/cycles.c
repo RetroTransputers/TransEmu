@@ -88,13 +88,28 @@ static unsigned fpu (uint32_t a)
         }
 }
 
+/* Variable propre a ce noeud (NOM_<numero -sn>, par exemple T4MHZ_6), sinon NOM :
+   des noeuds de vitesses differentes dans un meme reseau (GDS-II a 30 MHz...). */
+static const char *getenv_noeud (const char *nom)
+{
+        extern int nodeid;      /* main.c : -sn */
+        char n[40];
+        const char *e;
+        if (nodeid >= 0) {
+                sprintf (n, "%s_%d", nom, nodeid);
+                if ((e = getenv (n)) != NULL)
+                        return e;
+        }
+        return getenv (nom);
+}
+
 void cycles_init (void)
 {
-        const char *e = getenv ("T4MHZ");
+        const char *e = getenv_noeud ("T4MHZ");
         init_oper ();
         if (e)
                 SimMHz = atoi (e);
-        e = getenv ("T4MEMCYC");
+        e = getenv_noeud ("T4MEMCYC");
         if (e && atoi (e) >= 1)
                 SimExtPen = atoi (e) - 1;
         e = getenv ("T4LIEN");          /* Mo/s de chaque lien */
