@@ -5097,12 +5097,11 @@ void schedule_timerq (int prio)
 /* Un transfert sur un lien partage est en cours et avance : une sortie ou
    une entree attendue dont la longueur restante a change il y a moins de
    50 ms (temps reel), ou une entree attendue dont les octets sont deja la.
-   Tant que c'est le cas, un noeud au repos ne fait pas sauter son horloge
-   au-dela de la fin du paquet en cours (*fin : 0 pour un lien instantane) :
+   Tant que c'est le cas, un noeud au repos ne fait pas sauter son horloge :
    chaque tour de linkcomms ne passe qu'un paquet (MAX_DATA) et le voisin lit
    a son rythme. Un voisin qui ne lit plus laisse repartir le temps (les delais
-   d'Helios sur un lien mort restent vrais). */
-static int lien_pret (uint64_t *fin)
+   d'Helios sur un lien mort restent vrais). Liens instantanes seulement. */
+static int lien_pret (void)
 {
         static uint32_t reste[8];
         static long long vu[8];
@@ -5112,12 +5111,14 @@ static int lien_pret (uint64_t *fin)
 
         gettimeofday (&tv, NULL);
         maintenant = tv.tv_sec * 1000000LL + tv.tv_usec;
-        *fin = 0;
         for (i = 0; i < 8; i++)
         {
                 Channel *c = (i & 1) ? &Link[i >> 1].In : &Link[i >> 1].Out;
                 int actif = 0;
-                if (!c->schbuf || !c->Length || word_int (c->LinkAddress) == NotProcess_p)
+                /* liens brides : pas de gel (le noeud fige retient la borne des
+                   autres, qui ne lisent plus ses paquets ; SimLinkWaitUs suffit) */
+                if (!c->schbuf || SimLinkUsPerByte[i >> 1] > 0
+                    || !c->Length || word_int (c->LinkAddress) == NotProcess_p)
                 {
                         reste[i] = 0;
                         continue;
@@ -5133,12 +5134,8 @@ static int lien_pret (uint64_t *fin)
                 }
                 if (maintenant - vu[i] < 50000)
                         actif = 1;
-                if (!actif)
-                        continue;
-                /* lien bride : le paquet en cours finit a BusyUs */
-                if (SimLinkUsPerByte[i >> 1] > 0 && c->BusyUs > *fin)
-                        *fin = c->BusyUs;
-                pret = 1;
+                if (actif)
+                        pret = 1;
         }
         return pret;
 }
@@ -5214,17 +5211,12 @@ INLINE void update_time (void)
                                 if (d < saut)
                                         saut = d;
                         }
-                        /* Transfert en cours qui avance (voir lien_pret) : pas de saut
-                           au-dela du paquet en cours. Sauter faisait expirer les delais
-                           d'Helios sur les longs messages : image du noyau a l'amorcage
-                           (3 s : failed to boot processor, fault 0xd1050009), bandes de
-                           DOOM (I_FinishUpdate: link write failed). */
-                        if (SharedLinks)
-                        {
-                                uint64_t fin, n = SimCyc4 / (4 * (uint64_t) SimMHz) + SimIdleUs;
-                                if (lien_pret (&fin))
-                                        saut = fin > n ? (fin - n < saut ? fin - n : saut) : 0;
-                        }
+                        /* Transfert en cours qui avance (voir lien_pret) : pas de saut.
+                           Sauter faisait expirer les delais d'Helios sur les longs
+                           messages, par exemple l'image du noyau a l'amorcage (3 s :
+                           failed to boot processor, fault 0xd1050009). */
+                        if (SharedLinks && lien_pret ())
+                                saut = 0;
                         if (borne != ~(uint64_t) 0)
                         {
                                 uint64_t n = SimCyc4 / (4 * (uint64_t) SimMHz) + SimIdleUs;
