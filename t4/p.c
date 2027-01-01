@@ -368,6 +368,13 @@ static uint32_t InvalidateAddr (uint32_t a)
         if (IsCached(a)) {
                 ClearCached(a);
                 a &= ~(CLINE_SIZE - 1);
+                /* une instruction commencee a la fin de la ligne precedente
+                   (prefixes : 8 octets au plus) finit dans celle-ci */
+                for (i = 1; i < 8; i++) {
+                        uint32_t x = IHASH(a - i);
+                        if (a - i == Icache[x].IPtr)
+                                Icache[x].IPtr = IC_NOADDR;
+                }
                 for (i = 0; i < CLINE_SIZE; a++, i++) {
                         uint32_t x = IHASH(a);
                         if (a == Icache[x].IPtr)
@@ -1184,7 +1191,8 @@ int linkcomms (char *where, int doBoot, int timeOut)
                                 c->Pending = 0;
                                 linkWdesc = word (c->LinkAddress);
                                 reset_channel (c->LinkAddress);
-                                schedule (linkWdesc);
+                                if (linkWdesc != NotProcess_p)
+                                        schedule (linkWdesc);
                         }
                         if ((c->Pending || c->Length) && c->BusyUs > now
                             && (0 == SimLinkWaitUs || c->BusyUs < SimLinkWaitUs))
@@ -1475,6 +1483,9 @@ Channel *reset_channel (uint32_t addr)
 
         chan->Address = MostNeg;
         chan->Length  = 0;
+        /* fin de transfert en attente (lien bride) : sans processus apres un
+           resetch, elle ordonnancerait NotProcess (voir linkcomms) */
+        chan->Pending = 0;
 
         return chan;
 }
@@ -1995,6 +2006,10 @@ FetchNext:      Instruction = (INT32(IPtr) < INT32(ExtMemStart)) ? core[IPtr & M
                         goto FetchNext;
                 }
                 Icache[islot].NextIPtr = IPtr;
+                /* prefixes sur deux lignes : marquer aussi la seconde, pour qu'une
+                   ecriture dans celle-ci seule efface l'instruction (InvalidateAddr) */
+                if ((IPtr ^ Icache[islot].IPtr) & ~(CLINE_SIZE - 1))
+                        SetCached(IPtr);
                 Icache[islot].OReg     = OReg;
                 Icache[islot].Icode    = Icode;
 
@@ -5079,6 +5094,55 @@ void schedule_timerq (int prio)
         }
 }
 
+/* Un transfert sur un lien partage est en cours et avance : une sortie ou
+   une entree attendue dont la longueur restante a change il y a moins de
+   50 ms (temps reel), ou une entree attendue dont les octets sont deja la.
+   Tant que c'est le cas, un noeud au repos ne fait pas sauter son horloge
+   au-dela de la fin du paquet en cours (*fin : 0 pour un lien instantane) :
+   chaque tour de linkcomms ne passe qu'un paquet (MAX_DATA) et le voisin lit
+   a son rythme. Un voisin qui ne lit plus laisse repartir le temps (les delais
+   d'Helios sur un lien mort restent vrais). */
+static int lien_pret (uint64_t *fin)
+{
+        static uint32_t reste[8];
+        static long long vu[8];
+        struct timeval tv;
+        long long maintenant;
+        int i, pret = 0;
+
+        gettimeofday (&tv, NULL);
+        maintenant = tv.tv_sec * 1000000LL + tv.tv_usec;
+        *fin = 0;
+        for (i = 0; i < 8; i++)
+        {
+                Channel *c = (i & 1) ? &Link[i >> 1].In : &Link[i >> 1].Out;
+                int actif = 0;
+                if (!c->schbuf || !c->Length || word_int (c->LinkAddress) == NotProcess_p)
+                {
+                        reste[i] = 0;
+                        continue;
+                }
+                if ((i & 1) && 0 != SCHLength(c))
+                        actif = 1;
+                if (c->Length != reste[i])
+                {
+                        /* entree tout juste postee : rien n'a encore avance */
+                        if (!(i & 1) || (reste[i] && c->Length < reste[i]))
+                                vu[i] = maintenant;
+                        reste[i] = c->Length;
+                }
+                if (maintenant - vu[i] < 50000)
+                        actif = 1;
+                if (!actif)
+                        continue;
+                /* lien bride : le paquet en cours finit a BusyUs */
+                if (SimLinkUsPerByte[i >> 1] > 0 && c->BusyUs > *fin)
+                        *fin = c->BusyUs;
+                pret = 1;
+        }
+        return pret;
+}
+
 /* XXX Update time, check timer queues. */
 INLINE void update_time (void)
 {
@@ -5149,6 +5213,17 @@ INLINE void update_time (void)
                                 d = INT32(t - ClockReg[1]) > 0 ? ((uint64_t) (uint32_t) (t - ClockReg[1]) + 1) * 64 : 64;
                                 if (d < saut)
                                         saut = d;
+                        }
+                        /* Transfert en cours qui avance (voir lien_pret) : pas de saut
+                           au-dela du paquet en cours. Sauter faisait expirer les delais
+                           d'Helios sur les longs messages : image du noyau a l'amorcage
+                           (3 s : failed to boot processor, fault 0xd1050009), bandes de
+                           DOOM (I_FinishUpdate: link write failed). */
+                        if (SharedLinks)
+                        {
+                                uint64_t fin, n = SimCyc4 / (4 * (uint64_t) SimMHz) + SimIdleUs;
+                                if (lien_pret (&fin))
+                                        saut = fin > n ? (fin - n < saut ? fin - n : saut) : 0;
                         }
                         if (borne != ~(uint64_t) 0)
                         {
