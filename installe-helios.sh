@@ -61,7 +61,8 @@ mv "$tmp/1.31" "$H" || exit 1
 
 echo "Configuration pour l'emulateur"
 S=$ICI/surcouche
-# cartes des reseaux emules (six noeuds, MC2 complet, MC2 avec NCU)
+# cartes des reseaux emules (six noeuds, MC2 complet, MC2 avec NCU,
+# noeud de logique central)
 cp "$S"/etc/*.rm "$H/etc/"
 # shell de root : X dans le chemin, startx
 { sed 's|^set path=( . /helios/local/bin /helios/bin )|set path=( . /helios/local/bin /helios/bin /helios/bin/X11 )|' \
@@ -89,13 +90,15 @@ printf 'console /window console\nrun -e /helios/bin/login login\n' > "$H/etc/ini
   echo 'rmgen mc2'
   echo 'rmgen mc2ncu'
   echo 'rmgen mc2cfg'
+  echo 'rmgen logic7'
+  echo 'rmgen logic11'
   echo 'cd /helios/local/src'
   echo 'cdriver -T8 -o /helios/local/src/c c.c'
   echo 'echo PREPARATION FINIE'
   echo '@2'
 } | "$ICI/bin/hote" -t "$ICI/bin/t4" -n "$ICI/reseau/un.net" -r "$H" -m 22 -R 00 -T 600 > "$tmp/journal" 2>&1
 ok=1
-for m in six mc2 mc2ncu mc2cfg; do [ -s "$H/etc/$m.map" ] || { echo "rmgen : $m.map absent" >&2; ok=0; }; done
+for m in six mc2 mc2ncu mc2cfg logic7 logic11; do [ -s "$H/etc/$m.map" ] || { echo "rmgen : $m.map absent" >&2; ok=0; }; done
 if [ -s "$H/local/src/c" ]; then mv "$H/local/src/c" "$H/bin/c"
 else echo "Helios C : c absent" >&2; ok=0; fi
 # ensuite, plusieurs utilisateurs : login root, une session par noeud

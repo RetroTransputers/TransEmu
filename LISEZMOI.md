@@ -39,12 +39,18 @@ comme `/home`, en lecture et écriture. Pour finir : Ctrl-C.
 |---|---|
 | `./HELIOS.SH -un` | **un seul T800**, sans serveur de réseau ni GDS-II |
 | `./HELIOS.SH` | 6 T800 : racine `00`, anneau `01`-`04` (la session est sur `01`), GDS-II `05` reliée aux quatre |
+| `./HELIOS.SH -logique` | 7 T800 pour un nœud central : racine `00`, `01` relié aux quatre relais `02`-`05` par ses quatre liens, chaque relais relié à la GDS-II `06` |
+| `./HELIOS.SH -grille` | les mêmes 7, plus un nœud derrière chaque relais : `07`-`10` (11 T800) |
 | `./HELIOS.SH -mc2` | MultiCluster-2/32 complet : racine `b004`, grille `00`-`31`, VPU `1100`-`1300`, GDS-II `gds2` (37 T800, liens fixes) |
 | `./HELIOS.SH -ncu` | les mêmes nœuds sans liens fixes : au démarrage, Helios demande son réseau au NCM émulé (`pa_c.d`) |
 
 Autres options : `-f FICHIER` joue des commandes Helios puis s'arrête (une ligne `@8` attend 8 s) ;
 `-m BITS` fixe la mémoire de chaque nœud (22 = 4 Mo, par défaut ; 23 = 8 Mo) ; `-n` sans fenêtre ;
 `-d SECONDES` durée maximale. `./HELIOS.SH -h` les donne toutes.
+
+Avec `-logique` et `-grille`, Helios démarre les nœuds les uns après les autres par `02` : un programme
+placé sur un nœud pas encore démarré échoue. Attendre que `ls /Cluster/10/tasks` (ou `/Cluster/06`)
+réponde.
 
 ### Un seul processeur
 

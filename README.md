@@ -39,12 +39,17 @@ The `helios/` folder is Helios's `/helios`. `./HELIOS.SH -H FOLDER` also shows a
 |---|---|
 | `./HELIOS.SH -un` | **a single T800**, without network server or GDS-II |
 | `./HELIOS.SH` | 6 T800s: root `00`, ring `01`-`04` (the session runs on `01`), GDS-II `05` linked to the four |
+| `./HELIOS.SH -logique` | 7 T800s for a central node: root `00`, `01` linked to the four relays `02`-`05` by its four links, each relay linked to the GDS-II `06` |
+| `./HELIOS.SH -grille` | the same 7, and one node behind each relay: `07`-`10` (11 T800s) |
 | `./HELIOS.SH -mc2` | complete MultiCluster-2/32: root `b004`, grid `00`-`31`, VPUs `1100`-`1300`, GDS-II `gds2` (37 T800s, fixed links) |
 | `./HELIOS.SH -ncu` | the same nodes without fixed links: at boot, Helios asks the emulated NCM for its network (`pa_c.d`) |
 
 Other options: `-f FILE` plays Helios commands then stops (a line `@8` waits 8 s); `-m BITS` sets the
 memory of each node (22 = 4 MB, default; 23 = 8 MB); `-n` no window; `-d SECONDS` maximum duration.
 `./HELIOS.SH -h` lists them all.
+
+With `-logique` and `-grille`, Helios boots the nodes one after the other through `02`: a program
+placed on a node that is not up yet fails. Wait for `ls /Cluster/10/tasks` (or `/Cluster/06`) to answer.
 
 ### A single processor
 

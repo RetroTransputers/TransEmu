@@ -1,0 +1,15 @@
+# logic7.rm -- reseau -logique de HELIOS.SH (reseau/logic7.net) : 00 racine
+# (le PC sur son lien 0, reliee a 02 par son lien 1), 01 relie a 02-05 par ses
+# 4 liens, 02-05 relies a 01 (lien 0) et a la GDS-II 06 (lien 1).
+network /Cluster {
+	reset { driver; ; null_ra.d }
+
+	processor 00	{ ~IO, ~02, , ; }
+	processor 01	{ ~02, ~03, ~04, ~05; }
+	processor 02	{ ~01, ~06, ~00, ; }
+	processor 03	{ ~01, ~06, , ; }
+	processor 04	{ ~01, ~06, , ; }
+	processor 05	{ ~01, ~06, , ; }
+	processor 06	{ ~02, ~03, ~04, ~05; memory 2097152; }
+	processor IO	{ ~00      ; IO; }
+}

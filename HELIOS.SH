@@ -6,8 +6,15 @@
 #   ./HELIOS.SH -ncu             le MC2 complet avec ses NCU emules : Helios demande
 #                                son reseau au NCM au demarrage (pa_c.d)
 #   ./HELIOS.SH -un              un seul T800, sans serveur de reseau ni GDS-II
+#   ./HELIOS.SH -logique         7 T800 : noeud de logique central 01, relais 02-05,
+#                                GDS-II 06 reliee aux quatre relais
+#   ./HELIOS.SH -grille          11 T800 : -logique, plus un noeud derriere chaque
+#                                relais (07-10)
 #   ./HELIOS.SH -doom            DOOM demo3 en 4 bandes, affiche par la GDS-II,
-#                                empreinte de chaque image dans helios/doom/gds.log
+#                                empreinte de chaque image dans helios/doom/gds.log ;
+#                                avec -logique : le jeu sur 01, le rendu sur 02-05
+#                                (helios/doom/gds/logic4.cdl) ; avec -grille : le
+#                                rendu sur 02-05 et 07-10 (gds/logic8.cdl)
 #   ./HELIOS.SH -doomfps         la meme chose sans empreinte (pour mesurer la vitesse)
 #   ./HELIOS.SH -f COMMANDES     joue un fichier de commandes Helios, puis s'arrete
 # Options :
@@ -27,6 +34,12 @@
 # Reseau -ncu (reseau/mc2ncu.net et .ncu, helios/etc/mc2ncu.rm) : les memes noeuds,
 #   sans cablage fixe. NCUJOURNAL=1 ./HELIOS.SH -ncu montre ce que fait le NCM.
 #
+# Reseaux -logique et -grille (reseau/logic7.net et logic11.net, helios/etc/logic7.rm
+#   et logic11.rm) : /Cluster/00 racine (le PC sur son lien 0, reliee a 02 par son
+#   lien 1) ; 01 relie a 02-05 par ses 4 liens ; 02-05 relies a 01 par leur lien 0
+#   et a la GDS-II 06 par leur lien 1 ; avec -grille, 07 sur le lien 3 de 02 et
+#   08-10 sur le lien 2 de 03-05. Helios demarre 01-10 les uns apres les autres
+#   par 02 : attendre que « ls /Cluster/10/tasks » reponde.
 # Reseau normal (reseau/six.net, helios/etc/six.rm) :
 #   /Cluster/00      racine, le PC sur son lien 0 (le shell)
 #   /Cluster/01-04   anneau par les liens 2 et 3 (la session est sur 01)
@@ -47,6 +60,8 @@ while [ $# -gt 0 ]; do
     -un) net=un; fenetre=0; shift;;
     -mc2) net=mc2; shift;;
     -ncu) net=mc2ncu; shift;;
+    -logique) net=logic7; shift;;
+    -grille) net=logic11; shift;;
     -doom) mode=doom; mem=23; opt='"-framelog /helios/doom/gds.log"'; shift;;
     -doomfps) mode=doom; mem=23; opt='"-f"'; shift;;
     -f) mode=fichier; cmds=$2; shift 2;;
@@ -65,15 +80,21 @@ done
 [ "$mode" = fichier ] && [ ! -f "$cmds" ] && { echo "pas de fichier $cmds" >&2; exit 2; }
 for b in t4 hote ncu; do [ -x "$ICI/bin/$b" ] || { echo "bin/$b absent : lancer make" >&2; exit 2; }; done
 [ -f "$ICI/helios/etc/six.map" ] || { echo "Helios absent : lancer ./installe-helios.sh" >&2; exit 2; }
+[ $net = un ] || [ -f "$ICI/helios/etc/$net.map" ] ||
+  { echo "carte helios/etc/$net.map absente : relancer ./installe-helios.sh" >&2; exit 2; }
 [ "$mode" = doom ] && [ ! -d "$ICI/helios/doom" ] &&
   { echo "-doom : pas de dossier helios/doom (DOOM compile sous Helios, a fournir)" >&2; exit 2; }
 
 [ $net = un ] && [ "$mode" = doom ] && { echo "-doom demande la GDS-II : enlever -un" >&2; exit 2; }
-[ "$mode" = doom ] && [ $net != six ] &&
-  { echo "-doom et -doomfps marchent sur le reseau de 6 noeuds : enlever -mc2 ou -ncu" >&2; exit 2; }
+case $net in mc2*) [ "$mode" = doom ] &&
+  { echo "-doom et -doomfps ne marchent pas sur le MC2 complet : enlever -mc2 ou -ncu" >&2; exit 2; };; esac
+cdl=gds/doom4.cdl
+case $net in logic7) cdl=gds/logic4.cdl;; logic11) cdl=gds/logic8.cdl;; esac
+[ "$mode" = doom ] && [ ! -f "$ICI/helios/doom/$cdl" ] &&
+  { echo "-doom : pas de helios/doom/$cdl" >&2; exit 2; }
 
-[ -n "$T4MHZ" ] && [ $net != six ] && [ $net != un ] &&
-  { echo "-t (temps simule) marche sur le reseau de 6 noeuds : enlever -mc2 ou -ncu" >&2; exit 2; }
+case $net in mc2*) [ -n "$T4MHZ" ] &&
+  { echo "-t (temps simule) ne marche pas sur le MC2 complet : enlever -mc2 ou -ncu" >&2; exit 2; };; esac
 
 if [ -n "$maison" ]; then
   [ -d "$maison" ] || { echo "-H : pas de dossier $maison (le creer d'abord : mkdir)" >&2; exit 2; }
@@ -87,6 +108,7 @@ ncu=; attente=12
 case $net in
   un)  noeud=1;  gds=;     pc=00;   ns=;;
   six) noeud=6;  gds=05;   pc=00;   ns=startns;;
+  logic*) noeud=7; gds=06;   pc=00;   ns=startns;;
   mc2*) noeud=37; gds=gds2; pc=b004; ns=startns.64;;    # startns : 20 processeurs au plus
 esac
 if [ $net = un ]; then   # un noeud : pas de serveur de reseau, login directement
@@ -130,7 +152,7 @@ lance() { "$ICI/bin/hote" -t "$ICI/bin/t4" -n "$reseau" -r "$ICI/helios" ${maiso
   ${ncu:+-N "$ICI/bin/ncu" -C "$ICI/reseau/$net.ncu"} ${duree:+-T $duree} "$@"; }
 case $mode in
   interactif)
-    case $net in un) n=1;; six) n=6;; mc2*) n=37;; esac
+    case $net in un) n=1;; six) n=6;; logic7) n=7;; logic11) n=11;; mc2*) n=37;; esac
     echo "Helios sur $n T800 emules. Au login, taper : root    (pour finir : Ctrl-C)"
     [ $net = un ] || echo "X Window sur la GDS-II : taper ensuite  startx"
     lance -i 1e9;;
@@ -140,7 +162,10 @@ case $mode in
     { printf '@12\nroot\n@3\n'
       echo 'set path=(. /helios/bin)'
       echo 'cd /helios/doom'
-      echo "cdl -o doom4 gds/doom4.cdl $opt \"-vtime\""
+      # -logique et -grille : les noeuds demarrent les uns apres les autres
+      case $net in logic*) for p in 01 02 03 04 05 06 07 08 09 10; do
+        [ $net = logic7 ] && [ $p -gt 6 ] && break; echo "ls /Cluster/$p/tasks"; done;; esac
+      echo "cdl -o doom4 $cdl $opt \"-vtime\""
       echo 'set cdl'
       echo 'doom4'
     } | lance
