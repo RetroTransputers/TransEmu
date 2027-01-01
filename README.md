@@ -5,7 +5,7 @@
 TransEmu runs **Helios 1.31** on **emulated T800 transputers**, under Linux: from a single T800 up to a
 complete **Parsytec MultiCluster-2/32** of 37 transputers. It also emulates the MultiCluster-2's **GDS-II**
 graphics board and its **NCUs**, the link switches. Use it to compile, link and run Helios programs with
-the real Helios C 2.08 compiler, without the hardware.
+the real Helios C 2.08 compiler, without the hardware..
 
 | Part | Role |
 |---|---|
