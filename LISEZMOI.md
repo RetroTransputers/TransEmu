@@ -91,6 +91,7 @@ ce temps-là.
 | `T4MEM_<n>` | mémoire du nœud t4 `<n>`, en bits (`22` : 4 Mo), à la place de `hote -m`. Chaque noyau Helios mesure lui-même sa mémoire au démarrage. Le nœud de la GDS-II a toujours 2 Mo de DRAM, plus sa VRAM |
 | `T4LIEN` | débit de chaque lien en Mo/s (ex. 1.7). Absente : liens instantanés |
 | `T4LIEN0` | débit du lien 0 (vers l'hôte), prioritaire sur `T4LIEN` |
+| `T4LIEN<l>`, `T4LIEN<l>_<n>`, `T4LIEN_<n>` | débit du lien `<l>` de tous les nœuds, du lien `<l>` du nœud t4 `<n>` seulement, ou de tous les liens du nœud `<n>`  ; une valeur propre à un lien l'emporte sur `T4LIEN` et `T4LIEN_<n>`. Pour un lien direct qui passe par un C004 (sans NCU émulé), le régler aux deux bouts, par exemple `T4LIEN2_4=1.3` et `T4LIEN0_9=1.3` |
 | `T4C004` | débit des liaisons faites par les NCU, à travers un C004 (défaut 1.3, à confirmer) |
 | `T4SYNC` | avance maximale d'un nœud sur le plus lent, en µs (défaut 200 ; 0 : pas de synchronisation) |
 | `T4BOOTMAX` | attente maximale d'un nœud pour son code de boot, en secondes (défaut : sans limite ; dans un grand réseau, un nœud éloigné peut attendre plusieurs minutes le serveur réseau d'Helios) |

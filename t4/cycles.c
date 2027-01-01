@@ -112,13 +112,23 @@ void cycles_init (void)
         e = getenv_noeud ("T4MEMCYC");
         if (e && atoi (e) >= 1)
                 SimExtPen = atoi (e) - 1;
-        e = getenv ("T4LIEN");          /* Mo/s de chaque lien */
+        e = getenv_noeud ("T4LIEN");    /* Mo/s de chaque lien */
         if (e && atof (e) > 0)
                 SimLinkUsPerByte[0] = SimLinkUsPerByte[1] = SimLinkUsPerByte[2] =
                         SimLinkUsPerByte[3] = 1.0 / atof (e);
-        e = getenv ("T4LIEN0");         /* Mo/s du lien 0 (hote), prioritaire */
-        if (e && atof (e) > 0)
-                SimLinkUsPerByte[0] = 1.0 / atof (e);
+        /* Mo/s du lien L, prioritaire : T4LIENL pour tous les noeuds (T4LIEN0 : le lien
+           de l'hote), T4LIENL_N pour le noeud N seulement (un lien direct a travers un
+           C004, par exemple : le regler aux deux bouts). */
+        {
+                int l;
+                for (l = 0; l < 4; l++) {
+                        char n[16];
+                        sprintf (n, "T4LIEN%d", l);
+                        e = getenv_noeud (n);
+                        if (e && atof (e) > 0)
+                                SimLinkUsPerByte[l] = 1.0 / atof (e);
+                }
+        }
         /* Mo/s a travers un C004 (liens commutes par les NCU emules). Le C004 retarde l'octet et
            son acquittement de 1,6 a 2 bits chacun (INMOS TN19) : si l'emetteur attend tout ce
            retard, 1,7 Mo/s deviennent 1,27 a 1,34. Valeur a confirmer par une mesure : l'acquittement
@@ -129,8 +139,9 @@ void cycles_init (void)
                 SimC004UsPerByte = SimLinkUsPerByte[1];
         if (SimMHz)
                 fprintf (stderr, "-I-EMU414: temps simule %d MHz, acces externe %d cycles, "
-                         "liens %.3f/%.3f us par octet (0 = instantane).\n",
-                         SimMHz, SimExtPen + 1, SimLinkUsPerByte[0], SimLinkUsPerByte[1]);
+                         "liens %.3f/%.3f/%.3f/%.3f us par octet (0 = instantane).\n",
+                         SimMHz, SimExtPen + 1, SimLinkUsPerByte[0], SimLinkUsPerByte[1],
+                         SimLinkUsPerByte[2], SimLinkUsPerByte[3]);
 }
 
 /* Cycles d'une instruction (sans les prefixes ni les attentes memoire).

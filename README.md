@@ -89,6 +89,7 @@ the tables of the Transputer Databook (2nd ed., 1989, p. 203-208), and the Helio
 | `T4MEM_<n>` | memory of t4 node `<n>`, in bits (`22`: 4 MB), instead of `hote -m`. Each Helios kernel measures its own memory when it starts. The GDS-II node always has 2 MB of DRAM, plus its VRAM |
 | `T4LIEN` | speed of each link in MB/s (e.g. 1.7). Unset: instant links |
 | `T4LIEN0` | speed of link 0 (to the host), overrides `T4LIEN` |
+| `T4LIEN<l>`, `T4LIEN<l>_<n>`, `T4LIEN_<n>` | speed of link `<l>` of every node, of link `<l>` of t4 node `<n>` only, or of all links of node `<n>`; a value for one link overrides `T4LIEN` and `T4LIEN_<n>`. For a direct link through a C004 (no emulated NCU), set it at both ends, e.g. `T4LIEN2_4=1.3` and `T4LIEN0_9=1.3` |
 | `T4C004` | speed of the connections made by the NCUs, through a C004 (default 1.3, to be confirmed) |
 | `T4SYNC` | maximum lead of a node over the slowest one, in µs (default 200; 0: no synchronisation) |
 | `T4BOOTMAX` | longest wait of a node for its boot code, in seconds (default: no limit; in a large network a distant node may wait several minutes for the Helios network server) |
