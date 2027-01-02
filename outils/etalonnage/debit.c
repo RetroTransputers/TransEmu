@@ -3,8 +3,6 @@
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
-#include <fcntl.h>
-#include <unistd.h>
 static char buf[16384];
 static double now (void)
 {
@@ -17,15 +15,20 @@ int main (void)
 {
     clock_t c;
     double t0, t1;
-    int fd, i;
+    FILE *f;
+    int i;
     c = clock ();
     while (clock () < c + 150)      /* gettimeofday est faux la premiere seconde */
         ;
-    fd = open ("debit.tmp", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    f = fopen ("debit.tmp", "wb");
+    if (f == NULL) {
+        fprintf (stderr, "debit : impossible d'ecrire debit.tmp\n");
+        return 1;
+    }
     t0 = now ();
     for (i = 0; i < 64; i++)
-        write (fd, buf, sizeof buf);
-    close (fd);
+        fwrite (buf, 1, sizeof buf, f);
+    fclose (f);
     t1 = now ();
     printf ("DEBIT 1 Mo en %.3f s : %.0f Ko/s\n", t1 - t0, 1024.0 / (t1 - t0));
     return 0;

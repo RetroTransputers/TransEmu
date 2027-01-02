@@ -43,10 +43,14 @@ comme `/home`, en lecture et écriture. Pour finir : Ctrl-C.
 | `./HELIOS.SH -grille` | les mêmes 7, plus un nœud derrière chaque relais : `07`-`10` (11 T800) |
 | `./HELIOS.SH -mc2` | MultiCluster-2/32 complet : racine `b004`, grille `00`-`31`, VPU `1100`-`1300`, GDS-II `gds2` (37 T800, liens fixes) |
 | `./HELIOS.SH -ncu` | les mêmes nœuds sans liens fixes : au démarrage, Helios demande son réseau au NCM émulé (`pa_c.d`) |
+| `./HELIOS.SH -b004` | un premier essai sur le vrai matériel : racine `00` (B004), son lien 2 sur le lien 0 d'une TIP-VPU `01`, dont le lien 1 va au lien 0 de la GDS-II `gds2` (3 T800) |
+| `./HELIOS.SH -b004g` | le même (la VPU s'appelle `vpu`), plus les 32 nœuds de grille `01`-`32` en 4 x 8 derrière le lien 1 de la racine, comme un NCM les commuterait : entrée utilisateur sur le lien 0 de `01`, lien 2 vers lien 0 vers l'est, lien 3 vers lien 1 vers le sud (36 T800, liens fixes) |
 
 Autres options : `-f FICHIER` joue des commandes Helios puis s'arrête (une ligne `@8` attend 8 s) ;
 `-m BITS` fixe la mémoire de chaque nœud (22 = 4 Mo, par défaut ; 23 = 8 Mo) ; `-n` sans fenêtre ;
-`-d SECONDES` durée maximale. `./HELIOS.SH -h` les donne toutes.
+`-d SECONDES` durée maximale ; `-dos` : les fichiers du PC sont vus comme sous le serveur DOS d'Helios
+(fichiers texte en CR LF, `hote -d`), la bibliothèque C d'Helios se comporte alors comme sur un vrai PC
+sous DOS. `./HELIOS.SH -h` les donne toutes.
 
 `-mc2` et `-ncu` donnent à chaque nœud la mémoire de la vraie machine (sauf avec `-m`) : 2 Mo sur la
 grille (MTM-2) et sur la racine `b004` (B004), 4 Mo sur les VPU (TIP-VPU), 2 Mo de DRAM sur la GDS-II. Avec
@@ -55,6 +59,12 @@ GDS-II à 25 MHz avec 5 cycles par accès mémoire, T805 des VPU à 30 MHz avec 
 20 MHz avec 4 cycles (à confirmer), liens à 1,3 Mo/s car ils traversent un C004 du NCM (à mesurer).
 Helios démarre à l'horloge du PC ; le temps simulé commence quand la console affiche `network booted`
 (`T4SIMGO_TEXTE`). C'est bien plus lent que sans `-s`.
+
+Avec `-s`, le lien de la racine vers le PC va à 350 Ko/s (`T4LIEN0_0`), la vitesse mesurée sur une vraie
+B004 (3xx Ko/s). `-b004` et `-b004g` acceptent aussi `-s` : T800 de la racine à 20 MHz avec 4 cycles, T805
+de la TIP-VPU à 30 MHz avec 4 cycles, T800 de la GDS-II et de la grille à 25 MHz avec 5 cycles, liens
+directs à 1,7 Mo/s, liens de la grille à 1,3 Mo/s (à travers les C004) ; `-b004g` démarre d'abord à
+l'horloge du PC, comme `-mc2`.
 
 Avec `-logique` et `-grille`, Helios démarre les nœuds les uns après les autres par `02` : un programme
 placé sur un nœud pas encore démarré échoue. Attendre que `ls /Cluster/10/tasks` (ou `/Cluster/06`)
@@ -116,7 +126,9 @@ d'abord à l'horloge du PC.
 
 Ne sont pas modélisés : le recouvrement de la FPU et du processeur (les temps du flottant s'additionnent),
 le refresh de la DRAM, le temps de réponse du PC hôte. Le modèle n'est pas étalonné sur du vrai matériel :
-`outils/etalonnage/banc.c`, lancé sous Helios sur un vrai T800 et dans l'émulateur, sert à le comparer.
+`outils/etalonnage/banc.c`, lancé sous Helios sur un vrai T800 et dans l'émulateur, sert à le comparer,
+avec `debit.c` (écriture de 1 Mo vers le PC) et `lecture.c` (lecture de blocs de 2 Ko à des places au
+hasard, comme DOOM lit ses lumps).
 
 ## GDS-II émulée
 

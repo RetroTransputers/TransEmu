@@ -1,0 +1,81 @@
+# b004g.rm -- TransEmu -b004g : la B004 (00) a son lien 1 sur USER1 (grille de
+# 32 noeuds en 4 x 8, commutee par le NCM, configure par ConfigIn sur le lien 3) et son
+# lien 2 en direct sur la TIP-VPU (vpu), dont le lien 1 va a la GDS-II.
+network /Cluster {
+	reset { driver; ~00; tram_ra.d }
+
+	processor 00	{ ~IO, ~01, ~vpu, ; }
+	{
+	reset { driver; ; pa_ra.d }
+	processor vpu	{ ~00, ~gds2, , ; }
+	processor gds2	{ ~vpu, , , ; memory 2097152; }
+	}
+	{
+		Reset     { driver; ; pa_ra.d }
+# processeur 0 du .dsc
+		processor 01	{ ~00, , ~02, ~09; }
+# processeur 1 du .dsc
+		processor 02	{ ~01, , ~03, ~10; }
+# processeur 2 du .dsc
+		processor 03	{ ~02, , ~04, ~11; }
+# processeur 3 du .dsc
+		processor 04	{ ~03, , ~05, ~12; }
+# processeur 4 du .dsc
+		processor 05	{ ~04, , ~06, ~13; }
+# processeur 5 du .dsc
+		processor 06	{ ~05, , ~07, ~14; }
+# processeur 6 du .dsc
+		processor 07	{ ~06, , ~08, ~15; }
+# processeur 7 du .dsc
+		processor 08	{ ~07, , , ~16; }
+# processeur 8 du .dsc
+		processor 09	{ , ~01, ~10, ~17; }
+# processeur 9 du .dsc
+		processor 10	{ ~09, ~02, ~11, ~18; }
+# processeur 10 du .dsc
+		processor 11	{ ~10, ~03, ~12, ~19; }
+# processeur 11 du .dsc
+		processor 12	{ ~11, ~04, ~13, ~20; }
+# processeur 12 du .dsc
+		processor 13	{ ~12, ~05, ~14, ~21; }
+# processeur 13 du .dsc
+		processor 14	{ ~13, ~06, ~15, ~22; }
+# processeur 14 du .dsc
+		processor 15	{ ~14, ~07, ~16, ~23; }
+# processeur 15 du .dsc
+		processor 16	{ ~15, ~08, , ~24; }
+# processeur 16 du .dsc
+		processor 17	{ , ~09, ~18, ~25; }
+# processeur 17 du .dsc
+		processor 18	{ ~17, ~10, ~19, ~26; }
+# processeur 18 du .dsc
+		processor 19	{ ~18, ~11, ~20, ~27; }
+# processeur 19 du .dsc
+		processor 20	{ ~19, ~12, ~21, ~28; }
+# processeur 20 du .dsc
+		processor 21	{ ~20, ~13, ~22, ~29; }
+# processeur 21 du .dsc
+		processor 22	{ ~21, ~14, ~23, ~30; }
+# processeur 22 du .dsc
+		processor 23	{ ~22, ~15, ~24, ~31; }
+# processeur 23 du .dsc
+		processor 24	{ ~23, ~16, , ~32; }
+# processeur 24 du .dsc
+		processor 25	{ , ~17, ~26, ; }
+# processeur 25 du .dsc
+		processor 26	{ ~25, ~18, ~27, ; }
+# processeur 26 du .dsc
+		processor 27	{ ~26, ~19, ~28, ; }
+# processeur 27 du .dsc
+		processor 28	{ ~27, ~20, ~29, ; }
+# processeur 28 du .dsc
+		processor 29	{ ~28, ~21, ~30, ; }
+# processeur 29 du .dsc
+		processor 30	{ ~29, ~22, ~31, ; }
+# processeur 30 du .dsc
+		processor 31	{ ~30, ~23, ~32, ; }
+# processeur 31 du .dsc
+		processor 32	{ ~31, ~24, , ; }
+	}
+	processor IO	{ ~00      ; IO; }
+}

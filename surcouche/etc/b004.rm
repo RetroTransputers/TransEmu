@@ -1,0 +1,18 @@
+# b004.rm -- premier essai sur le vrai materiel : la B004 (00, T800-20)
+# reliee par son lien 2 au lien 0 de la TIP-VPU (01, T805-30), dont le
+# lien 1 va au lien 0 de la GDS-II (gds2). Meme structure que B004-GDS.RM :
+# 00 remet 01 a zero par le port de sous-systeme de la B004 (tram_ra.d),
+# 01 remet gds2 a zero par son registre de reset des liens (pa_ra.d).
+# memory 2097152 : Helios ne doit voir que les 2 Mo de DRAM de la GDS-II,
+# pas la VRAM qui les suit.
+network /Cluster {
+	reset { driver; ~00; tram_ra.d }
+
+	processor 00	{ ~IO, , ~01, ; }
+	{
+	reset { driver; ; pa_ra.d }
+	processor 01	{ ~00, ~gds2, , ; }
+	processor gds2	{ ~01, , , ; memory 2097152; }
+	}
+	processor IO	{ ~00      ; IO; }
+}

@@ -7,6 +7,12 @@
 #   ./HELIOS.SH -ncu             le MC2 complet avec ses NCU emules : Helios demande
 #                                son reseau au NCM au demarrage (pa_c.d)
 #   ./HELIOS.SH -un              un seul T800, sans serveur de reseau ni GDS-II
+#   ./HELIOS.SH -b004            3 T800 : racine 00 (B004, T800-20, 2 Mo), lien 2 vers
+#                                le lien 0 de 01 (TIP-VPU, T805-30, 4 Mo), lien 1 vers
+#                                le lien 0 de la GDS-II gds2 (premier essai reel)
+#   ./HELIOS.SH -b004g           -b004 (VPU nommee vpu), plus la grille 01-32 en 4 x 8
+#                                derriere le lien 1 de la racine (USER1), liens fixes
+#                                comme un NCM les commuterait (maillage 4 x 8)
 #   ./HELIOS.SH -logique         7 T800 : noeud de logique central 01, relais 02-05,
 #                                GDS-II 06 reliee aux quatre relais
 #   ./HELIOS.SH -grille          11 T800 : -logique, plus un noeud derriere chaque
@@ -19,6 +25,7 @@
 #   ./HELIOS.SH -doomfps         la meme chose sans empreinte (pour mesurer la vitesse)
 #   ./HELIOS.SH -f COMMANDES     joue un fichier de commandes Helios, puis s'arrete
 # Options :
+#   -dos          fichiers du PC vus comme sous le serveur DOS d'Helios (texte en CR LF)
 #   -t MHZ        temps simule a MHZ (ex. 25) au lieu de la vitesse du PC (sans -mc2 ni -ncu)
 #   -s            avec -mc2 ou -ncu : temps simule aux vitesses du vrai MC2 (voir plus bas).
 #                 Helios demarre a l'horloge du PC ; le temps simule commence quand
@@ -63,13 +70,16 @@
 # Copyright (c) 2026 Damien Carlier. Licence MIT (fichier LICENSE).
 
 ICI=$(cd "$(dirname "$0")" && pwd)
-mode=interactif; cmds=; net=six; mem=22; fenetre=1; duree=; maison=; simule=; memdonnee=
+mode=interactif; cmds=; net=six; mem=22; fenetre=1; duree=; maison=; simule=; memdonnee=; dos=
 unset T4MHZ T4MEMCYC T4LIEN T4C004
 while [ $# -gt 0 ]; do
   case $1 in
     -un) net=un; fenetre=0; shift;;
     -mc2) net=mc2; shift;;
     -ncu) net=mc2ncu; shift;;
+    -b004) net=b004; shift;;
+    -b004g) net=b004g; shift;;
+    -dos) dos=-d; shift;;
     -logique) net=logic7; shift;;
     -grille) net=logic11; shift;;
     -doom) mode=doom; mem=23; opt='"-framelog /helios/doom/gds.log"'; shift;;
@@ -106,7 +116,8 @@ case $net in logic7) cdl=gds/logic4.cdl;; logic11) cdl=gds/logic8.cdl;; esac
 
 case $net in mc2*) [ -n "$T4MHZ" ] &&
   { echo "-t ne marche pas sur le MC2 complet : -s donne le temps simule aux vitesses du MC2" >&2; exit 2; };;
-  *) [ -n "$simule" ] && { echo "-s demande -mc2 ou -ncu (ailleurs : -t MHZ -c CYCLES -l MOS)" >&2; exit 2; };; esac
+  b004*) ;;
+  *) [ -n "$simule" ] && { echo "-s demande -mc2, -ncu, -b004 ou -b004g (ailleurs : -t MHZ -c CYCLES -l MOS)" >&2; exit 2; };; esac
 
 if [ -n "$maison" ]; then
   [ -d "$maison" ] || { echo "-H : pas de dossier $maison (le creer d'abord : mkdir)" >&2; exit 2; }
@@ -122,6 +133,8 @@ case $net in
   six) noeud=6;  gds=05;   pc=00;   ns=startns;;
   logic*) noeud=7; gds=06;   pc=00;   ns=startns;;
   mc2*) noeud=37; gds=gds2; pc=b004; ns=startns.64;;    # startns : 20 processeurs au plus
+  b004) noeud=3; gds=gds2; pc=00; ns=startns;;
+  b004g) noeud=3; gds=gds2; pc=00; ns=startns.64;;
 esac
 if [ $net = un ]; then   # un noeud : pas de serveur de reseau, login directement
   printf 'console /window console\nrun -e /helios/bin/login login\n' > "$ICI/helios/etc/initrc"
@@ -147,9 +160,30 @@ case $net in mc2*)
   if [ -n "$simule" ]; then
     export T4MHZ=25 T4MEMCYC=5 T4LIEN=1.3 T4C004=1.3
     for n in 34 35 36; do export T4MHZ_$n=30 T4MEMCYC_$n=4; done
-    export T4MHZ_0=20 T4MEMCYC_0=4
+    export T4MHZ_0=20 T4MEMCYC_0=4 T4LIEN0_0=0.35   # B004 vers le PC : 3xx Ko/s mesures
     export T4SIMGO=$tmp/simgo T4SIMGO_TEXTE="network booted"
     echo "Temps simule aux vitesses du MC2 apres le demarrage d'Helios (\"network booted\")"
+  fi;;
+# Reseau -b004 (noeuds t4 : 0 racine B004, 2 TIP-VPU 01, 3 GDS-II) :
+# B004 a 2 Mo, VPU a 4 Mo ; avec -s, racine T800-20, VPU T805-30 a 4 cycles,
+# GDS-II a 25 MHz et 5 cycles, liens directs a 1,7 Mo/s, lien de la B004 vers le PC
+# a 350 Ko/s (3xx Ko/s mesures sur une vraie B004)
+b004)
+  [ -z "$memdonnee" ] && export T4MEM_0=21
+  if [ -n "$simule" ]; then
+    export T4MHZ=25 T4MEMCYC=5 T4LIEN=1.7 T4MHZ_0=20 T4MEMCYC_0=4 T4MHZ_2=30 T4MEMCYC_2=4 T4LIEN0_0=0.35
+    echo "Temps simule aux vitesses de la B004, de la VPU et de la GDS-II"
+  fi;;
+# Reseau -b004g (noeuds t4 : 0 racine, 2 vpu, 3 gds2, 4-35 grille 01-32) : grille a 2 Mo ;
+# avec -s, la grille a 25 MHz, ses liens a travers les C004 (1,3 Mo/s), le reste
+# comme -b004 ; temps simule apres le demarrage d'Helios, comme -mc2 -s
+b004g)
+  if [ -z "$memdonnee" ]; then mem=21; export T4MEM_2=22; fi
+  if [ -n "$simule" ]; then
+    export T4MHZ=25 T4MEMCYC=5 T4LIEN=1.3 T4C004=1.3 T4MHZ_0=20 T4MEMCYC_0=4 T4MHZ_2=30 T4MEMCYC_2=4
+    export T4LIEN0_0=0.35 T4LIEN2_0=1.7 T4LIEN0_2=1.7 T4LIEN1_2=1.7 T4LIEN0_3=1.7
+    export T4SIMGO=$tmp/simgo T4SIMGO_TEXTE="network booted"
+    echo "Temps simule aux vitesses de la B004, de la VPU, de la GDS-II et de la grille apres le demarrage d'Helios (\"network booted\")"
   fi;;
 esac
 reseau=$tmp/reseau; tube=$tmp/tube
@@ -174,11 +208,11 @@ if [ $fenetre = 1 ]; then
   fi
 else sans_fenetre; fi
 
-lance() { "$ICI/bin/hote" -t "$ICI/bin/t4" -n "$reseau" -r "$ICI/helios" ${maison:+-H "$maison"} -m "$mem" -X "$tube" -R $pc \
+lance() { "$ICI/bin/hote" ${dos:-} -t "$ICI/bin/t4" -n "$reseau" -r "$ICI/helios" ${maison:+-H "$maison"} -m "$mem" -X "$tube" -R $pc \
   ${ncu:+-N "$ICI/bin/ncu" -C "$ICI/reseau/$net.ncu"} ${duree:+-T $duree} "$@"; }
 case $mode in
   interactif)
-    case $net in un) n=1;; six) n=6;; logic7) n=7;; logic11) n=11;; mc2*) n=37;; esac
+    case $net in un) n=1;; six) n=6;; logic7) n=7;; logic11) n=11;; mc2*) n=37;; b004) n=3;; b004g) n=36;; esac
     echo "Helios sur $n T800 emules. Au login, taper : root    (pour finir : Ctrl-C)"
     [ $net = un ] || echo "X Window sur la GDS-II : taper ensuite  startx"
     lance -i 1e9;;

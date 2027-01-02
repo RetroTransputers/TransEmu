@@ -43,9 +43,13 @@ The `helios/` folder is Helios's `/helios`. `./HELIOS.SH -H FOLDER` also shows a
 | `./HELIOS.SH -grille` | the same 7, and one node behind each relay: `07`-`10` (11 T800s) |
 | `./HELIOS.SH -mc2` | complete MultiCluster-2/32: root `b004`, grid `00`-`31`, VPUs `1100`-`1300`, GDS-II `gds2` (37 T800s, fixed links) |
 | `./HELIOS.SH -ncu` | the same nodes without fixed links: at boot, Helios asks the emulated NCM for its network (`pa_c.d`) |
+| `./HELIOS.SH -b004` | a first trial on real hardware: root `00` (B004), its link 2 to link 0 of a TIP-VPU `01`, whose link 1 goes to link 0 of the GDS-II `gds2` (3 T800s) |
+| `./HELIOS.SH -b004g` | the same (the VPU is called `vpu`), plus the 32 grid nodes `01`-`32` in 4 x 8 behind link 1 of the root, as an NCM would switch them: user input on link 0 of `01`, link 2 to link 0 eastwards, link 3 to link 1 southwards (36 T800s, fixed links) |
 
 Other options: `-f FILE` plays Helios commands then stops (a line `@8` waits 8 s); `-m BITS` sets the
-memory of each node (22 = 4 MB, default; 23 = 8 MB); `-n` no window; `-d SECONDS` maximum duration.
+memory of each node (22 = 4 MB, default; 23 = 8 MB); `-n` no window; `-d SECONDS` maximum duration; `-dos`
+PC files are seen as under Helios's DOS server (text files in CR LF, `hote -d`): Helios's C library then
+behaves as on a real DOS host.
 
 `-mc2` and `-ncu` give each node the memory of the real machine (unless `-m` is given): 2 MB on the grid
 (MTM-2) and on the root `b004` (B004), 4 MB on the VPUs (TIP-VPU), 2 MB of DRAM on the GDS-II. With `-s`,
@@ -55,6 +59,11 @@ confirmed), links at 1.3 MB/s because they go through a C004 of the NCM (to be m
 the PC's clock; simulated time starts when the console shows `network booted` (`T4SIMGO_TEXTE`). It is
 much slower than the default.
 `./HELIOS.SH -h` lists them all.
+
+With `-s`, the root's link to the PC runs at 350 KB/s (`T4LIEN0_0`), the speed measured on a real B004
+(3xx KB/s). `-b004` and `-b004g` also take `-s`: root T800 at 20 MHz with 4 cycles, TIP-VPU T805 at 30 MHz
+with 4 cycles, GDS-II and grid T800s at 25 MHz with 5 cycles, direct links at 1.7 MB/s, grid links at
+1.3 MB/s (through the C004s); `-b004g` boots at the PC's clock first, like `-mc2`.
 
 With `-logique` and `-grille`, Helios boots the nodes one after the other through `02`: a program
 placed on a node that is not up yet fails. Wait for `ls /Cluster/10/tasks` (or `/Cluster/06`) to answer.
@@ -114,7 +123,8 @@ first.
 
 Not modelled: the overlap of the FPU and the processor (floating point times add up), DRAM refresh, the
 response time of the host PC. The model is not calibrated on real hardware: `outils/etalonnage/banc.c`,
-run under Helios on a real T800 and in the emulator, is there to compare them.
+run under Helios on a real T800 and in the emulator, is there to compare them, with `debit.c` (writing 1 MB
+to the PC) and `lecture.c` (reading 2 KB blocks at random places, like DOOM reads its lumps).
 
 ## Emulated GDS-II
 
