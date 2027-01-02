@@ -5150,6 +5150,7 @@ INLINE void update_time (void)
 	count1 = 0;
         gds_tick ();
         ncu_sonde ();
+        sim_go_check ();
 
         if (SimMHz)
         {

@@ -93,6 +93,8 @@ ce temps-là.
 | `T4LIEN0` | débit du lien 0 (vers l'hôte), prioritaire sur `T4LIEN` |
 | `T4LIEN<l>`, `T4LIEN<l>_<n>`, `T4LIEN_<n>` | débit du lien `<l>` de tous les nœuds, du lien `<l>` du nœud t4 `<n>` seulement, ou de tous les liens du nœud `<n>`  ; une valeur propre à un lien l'emporte sur `T4LIEN` et `T4LIEN_<n>`. Pour un lien direct qui passe par un C004 (sans NCU émulé), le régler aux deux bouts, par exemple `T4LIEN2_4=1.3` et `T4LIEN0_9=1.3` |
 | `T4C004` | débit des liaisons faites par les NCU, à travers un C004 (défaut 1.3, à confirmer) |
+| `T4SIMGO` | un nom de fichier : avec `T4MHZ`, le nœud tourne à l'horloge du PC tant que ce fichier n'existe pas, puis passe au temps simulé (l'horloge du transputer reste continue). Sur un grand réseau et un PC chargé, les délais d'Helios peuvent expirer en temps simulé pendant son démarrage (nœuds crus plantés) : démarrer à l'horloge du PC, mesurer en temps simulé |
+| `T4SIMGO_TOP` | avec `T4SIMGO` et `T4GDS` : la GDS-II émulée crée le fichier `T4SIMGO` quand elle montre son image numéro `T4SIMGO_TOP` (écritures du Top of Screen du G300) |
 | `T4SYNC` | avance maximale d'un nœud sur le plus lent, en µs (défaut 200 ; 0 : pas de synchronisation) |
 | `T4BOOTMAX` | attente maximale d'un nœud pour son code de boot, en secondes (défaut : sans limite ; dans un grand réseau, un nœud éloigné peut attendre plusieurs minutes le serveur réseau d'Helios) |
 | `T4SIMPROF` | fichier du profil des cycles par instruction |

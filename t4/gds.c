@@ -59,6 +59,7 @@ static uint32_t reg[0x200];
 static int changed = 0;
 static int seq = 0;
 static long ntop = 0;
+static long nflip = 0, go_top = 0;  /* T4SIMGO_TOP : image qui cree T4SIMGO */
 static double dernier = 0;
 static double periode = 0.2;       /* T4GDSHZ : images par seconde reelle au plus (5) */
 
@@ -91,6 +92,8 @@ void gds_init (void)
                 return;
         GdsOn = 1;
         seq = getenv ("T4GDSSEQ") != NULL;
+        if (getenv ("T4SIMGO_TOP") && getenv ("T4SIMGO"))
+                go_top = atol (getenv ("T4SIMGO_TOP"));
         if (getenv ("T4GDSHZ") && atof (getenv ("T4GDSHZ")) > 0)
                 periode = 1.0 / atof (getenv ("T4GDSHZ"));
         signal (SIGTERM, sur_sigterm);
@@ -178,6 +181,13 @@ void gds_wr (uint32_t a, uint32_t v)
                         v &= 0xffffff;
                 reg[n] = v;
                 changed = 1;
+                if (n == R_TOP_OF_SCREEN && go_top && ++nflip == go_top) {
+                        FILE *g = fopen (getenv ("T4SIMGO"), "w");
+                        if (g)
+                                fclose (g);
+                        fprintf (stderr, "-I-EMU414: GDS-II : image %ld montree, %s cree.\n",
+                                 nflip, getenv ("T4SIMGO"));
+                }
                 if (n == R_TOP_OF_SCREEN && seq) {
                         char nom[64];
                         snprintf (nom, sizeof nom, "top%06ld.ppm", ntop++);

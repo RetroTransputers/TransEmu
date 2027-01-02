@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <sched.h>
 #include <time.h>
+#include <unistd.h>
 #include "cycles.h"
 
 extern uint32_t m2dLength;      /* p.c : lignes de move2dinit */
@@ -18,6 +19,28 @@ uint64_t SimInstr  = 0;
 double   SimLinkUsPerByte[4];
 double   SimC004UsPerByte;
 uint64_t SimLinkWaitUs = 0;
+const char* SimGoFile = NULL;
+static int SimMHzGo = 0;         /* T4MHZ, en attendant T4SIMGO */
+
+/* Le reseau demarre a l'horloge du PC (Helios et ses delais y sont surs, meme
+   quand la machine est chargee), puis passe au temps simule quand le fichier
+   T4SIMGO existe (cree par exemple par la GDS-II emulee, T4SIMGO_TOP). Le
+   ClockReg du transputer reste continu : seul son rythme change. */
+int sim_go_check (void)
+{
+        static unsigned n = 0;
+        if (!SimGoFile || (++n & 4095))
+                return 0;
+        if (access (SimGoFile, F_OK) != 0)
+                return 0;
+        SimGoFile = NULL;
+        SimCyc4 = 0;
+        SimIdleUs = 0;
+        SimInstr = 0;
+        SimMHz = SimMHzGo;
+        fprintf (stderr, "-I-EMU414: temps simule a partir de maintenant (T4SIMGO).\n");
+        return 1;
+}
 
 uint64_t sim_now_us (void)
 {
@@ -137,10 +160,17 @@ void cycles_init (void)
         SimC004UsPerByte = 1.0 / (e && atof (e) > 0 ? atof (e) : 1.3);
         if (SimC004UsPerByte < SimLinkUsPerByte[1])
                 SimC004UsPerByte = SimLinkUsPerByte[1];
-        if (SimMHz)
+        if (SimMHz && getenv ("T4SIMGO") && *getenv ("T4SIMGO"))
+        {
+                SimGoFile = getenv ("T4SIMGO");
+                SimMHzGo = SimMHz;
+                SimMHz = 0;
+                fprintf (stderr, "-I-EMU414: horloge du PC jusqu'a %s.\n", SimGoFile);
+        }
+        if (SimMHz || SimMHzGo)
                 fprintf (stderr, "-I-EMU414: temps simule %d MHz, acces externe %d cycles, "
                          "liens %.3f/%.3f/%.3f/%.3f us par octet (0 = instantane).\n",
-                         SimMHz, SimExtPen + 1, SimLinkUsPerByte[0], SimLinkUsPerByte[1],
+                         SimMHz ? SimMHz : SimMHzGo, SimExtPen + 1, SimLinkUsPerByte[0], SimLinkUsPerByte[1],
                          SimLinkUsPerByte[2], SimLinkUsPerByte[3]);
 }
 

@@ -51,6 +51,10 @@ uint64_t sim_sync_occupes (void);           /* temps du plus en retard des noeud
 void     sim_sync_publie (uint64_t t, int repos, uint64_t reveil);
 void     sim_sync_attend (uint64_t t);        /* bloque tant que t > min + SimSyncUs */
 void     cycles_init (void);
+/* T4SIMGO=fichier : temps simule seulement une fois ce fichier cree (avant :
+   horloge du PC). Appele par update_time ; 1 au moment de la bascule. */
+int      sim_go_check (void);
+extern const char* SimGoFile;   /* T4SIMGO tant que la bascule n'a pas eu lieu */
 unsigned cycles_instr (unsigned icode, uint32_t oreg, uint32_t a, uint32_t b,
                        int dbl, uint32_t now);
 void     cycles_report (void);

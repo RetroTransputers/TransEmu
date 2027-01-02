@@ -91,6 +91,8 @@ the tables of the Transputer Databook (2nd ed., 1989, p. 203-208), and the Helio
 | `T4LIEN0` | speed of link 0 (to the host), overrides `T4LIEN` |
 | `T4LIEN<l>`, `T4LIEN<l>_<n>`, `T4LIEN_<n>` | speed of link `<l>` of every node, of link `<l>` of t4 node `<n>` only, or of all links of node `<n>`; a value for one link overrides `T4LIEN` and `T4LIEN_<n>`. For a direct link through a C004 (no emulated NCU), set it at both ends, e.g. `T4LIEN2_4=1.3` and `T4LIEN0_9=1.3` |
 | `T4C004` | speed of the connections made by the NCUs, through a C004 (default 1.3, to be confirmed) |
+| `T4SIMGO` | a file name: with `T4MHZ`, the node runs at the PC's clock until this file exists, then switches to simulated time (the transputer's clock stays continuous). On a big network and a busy PC, Helios's delays can expire under simulated time while it boots (nodes taken for crashed): boot at the PC's clock, measure in simulated time |
+| `T4SIMGO_TOP` | with `T4SIMGO` and `T4GDS`: the emulated GDS-II creates the `T4SIMGO` file when it shows its image number `T4SIMGO_TOP` (writes of the G300's Top of Screen) |
 | `T4SYNC` | maximum lead of a node over the slowest one, in µs (default 200; 0: no synchronisation) |
 | `T4BOOTMAX` | longest wait of a node for its boot code, in seconds (default: no limit; in a large network a distant node may wait several minutes for the Helios network server) |
 | `T4SIMPROF` | file for the profile of cycles per instruction |
