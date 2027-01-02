@@ -2,7 +2,8 @@
 # HELIOS.SH -- Helios 1.31 sur un MC2 emule : 6 T800 dont une GDS-II, ou le MC2 complet.
 #
 #   ./HELIOS.SH                  session interactive (repondre root au login)
-#   ./HELIOS.SH -mc2             la meme chose sur le MC2 complet (37 T800, DOOM3X10)
+#   ./HELIOS.SH -mc2             la meme chose sur le MC2 complet (37 T800, DOOM3X10),
+#                                avec la memoire du vrai MC2 (voir plus bas)
 #   ./HELIOS.SH -ncu             le MC2 complet avec ses NCU emules : Helios demande
 #                                son reseau au NCM au demarrage (pa_c.d)
 #   ./HELIOS.SH -un              un seul T800, sans serveur de reseau ni GDS-II
@@ -19,6 +20,9 @@
 #   ./HELIOS.SH -f COMMANDES     joue un fichier de commandes Helios, puis s'arrete
 # Options :
 #   -t MHZ        temps simule a MHZ (ex. 25) au lieu de la vitesse du PC (sans -mc2 ni -ncu)
+#   -s            avec -mc2 ou -ncu : temps simule aux vitesses du vrai MC2 (voir plus bas).
+#                 Helios demarre a l'horloge du PC ; le temps simule commence quand
+#                 la console affiche « network booted ». Bien plus lent
 #   -c CYCLES     cycles par acces memoire en temps simule (defaut 4)
 #   -l MOS        debit des liens en Mo/s en temps simule (ex. 1.7)
 #   -m BITS       memoire de chaque noeud : 22 = 4 Mo (defaut), 23 = 8 Mo
@@ -33,6 +37,12 @@
 #   b004 racine (le PC), 00-31 grille, 1100 1200 1300 VPU, gds2 la GDS-II
 # Reseau -ncu (reseau/mc2ncu.net et .ncu, helios/etc/mc2ncu.rm) : les memes noeuds,
 #   sans cablage fixe. NCUJOURNAL=1 ./HELIOS.SH -ncu montre ce que fait le NCM.
+# -mc2 et -ncu prennent la memoire du vrai MC2 (sauf avec -m) : 2 Mo sur la grille
+#   00-31 (MTM-2), 4 Mo sur les VPU 1100-1300 (TIP-VPU), 2 Mo de DRAM sur la GDS-II,
+#   2 Mo sur la racine b004 (B004). Avec -s, les vitesses : grille et GDS-II T800 a
+#   25 MHz, 5 cycles par acces memoire ; VPU T805 a 30 MHz, 4 cycles ; racine T800 a
+#   20 MHz, 4 cycles (a confirmer) ; liens a 1,3 Mo/s, car ils traversent un C004 du
+#   NCM (deduit de INMOS TN19 ; a mesurer).
 #
 # Reseaux -logique et -grille (reseau/logic7.net et logic11.net, helios/etc/logic7.rm
 #   et logic11.rm) : /Cluster/00 racine (le PC sur son lien 0, reliee a 02 par son
@@ -53,7 +63,7 @@
 # Copyright (c) 2026 Damien Carlier. Licence MIT (fichier LICENSE).
 
 ICI=$(cd "$(dirname "$0")" && pwd)
-mode=interactif; cmds=; net=six; mem=22; fenetre=1; duree=; maison=
+mode=interactif; cmds=; net=six; mem=22; fenetre=1; duree=; maison=; simule=; memdonnee=
 unset T4MHZ T4MEMCYC T4LIEN T4C004
 while [ $# -gt 0 ]; do
   case $1 in
@@ -66,9 +76,10 @@ while [ $# -gt 0 ]; do
     -doomfps) mode=doom; mem=23; opt='"-f"'; shift;;
     -f) mode=fichier; cmds=$2; shift 2;;
     -t) export T4MHZ=$2; shift 2;;
+    -s) simule=1; shift;;
     -c) export T4MEMCYC=$2; shift 2;;
     -l) export T4LIEN=$2; shift 2;;
-    -m) mem=$2; shift 2;;
+    -m) mem=$2; memdonnee=1; shift 2;;
     -n) fenetre=0; shift;;
     -d) duree=$2; shift 2;;
     -H) [ $# -ge 2 ] || { echo "-H : donner un dossier, ex. -H ~/partage-helios" >&2; exit 2; }
@@ -94,7 +105,8 @@ case $net in logic7) cdl=gds/logic4.cdl;; logic11) cdl=gds/logic8.cdl;; esac
   { echo "-doom : pas de helios/doom/$cdl" >&2; exit 2; }
 
 case $net in mc2*) [ -n "$T4MHZ" ] &&
-  { echo "-t (temps simule) ne marche pas sur le MC2 complet : enlever -mc2 ou -ncu" >&2; exit 2; };; esac
+  { echo "-t ne marche pas sur le MC2 complet : -s donne le temps simule aux vitesses du MC2" >&2; exit 2; };;
+  *) [ -n "$simule" ] && { echo "-s demande -mc2 ou -ncu (ailleurs : -t MHZ -c CYCLES -l MOS)" >&2; exit 2; };; esac
 
 if [ -n "$maison" ]; then
   [ -d "$maison" ] || { echo "-H : pas de dossier $maison (le creer d'abord : mkdir)" >&2; exit 2; }
@@ -126,6 +138,20 @@ else tmp=$(mktemp -d) || exit 1; fi
 export T4GDS="$tmp" T4GDSNODE=$noeud T4GDSHZ=20
 [ $net = un ] && unset T4GDS T4GDSNODE
 [ $net = mc2ncu ] && { ncu=1; attente=20; }
+# Le vrai MC2 (reseaux mc2 et mc2ncu, noeuds t4 : 0 racine b004, 2-33 grille 00-31,
+# 34-36 VPU 1100-1300, 37 GDS-II) : memoire, et avec -s vitesses et liens
+case $net in mc2*)
+  if [ -z "$memdonnee" ]; then
+    mem=21; for n in 34 35 36; do export T4MEM_$n=22; done
+  fi
+  if [ -n "$simule" ]; then
+    export T4MHZ=25 T4MEMCYC=5 T4LIEN=1.3 T4C004=1.3
+    for n in 34 35 36; do export T4MHZ_$n=30 T4MEMCYC_$n=4; done
+    export T4MHZ_0=20 T4MEMCYC_0=4
+    export T4SIMGO=$tmp/simgo T4SIMGO_TEXTE="network booted"
+    echo "Temps simule aux vitesses du MC2 apres le demarrage d'Helios (\"network booted\")"
+  fi;;
+esac
 reseau=$tmp/reseau; tube=$tmp/tube
 cp "$ICI/reseau/$net.net" "$reseau"
 mkfifo "$tube"

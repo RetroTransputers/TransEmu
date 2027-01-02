@@ -4,6 +4,11 @@
 Affiche DOSSIER/gds.ppm, ecrit par t4, et envoie la souris et le clavier dans TUBE,
 lu par hote -X (evenements bruts /mouse et /keyboard, pour le serveur X d'Helios).
 
+La fenetre se redimensionne a la souris. L'image est agrandie d'un facteur
+entier (pixels nets), le plus grand qui tienne, et centree. Au depart, le
+facteur est le plus grand qui tienne dans les trois quarts de l'ecran (2 ou 3
+sur un ecran 4K) ; ECRANZOOM=N le fixe.
+
 Le serveur X croit avoir un clavier americain : on lui envoie les touches qui
 donnent, sur ce clavier, le caractere tape ici. Un clavier francais marche donc
 sans reglage (sauf les lettres accentuees, absentes de ce clavier).
@@ -13,7 +18,8 @@ Licence MIT (fichier LICENSE).
 import os
 import signal
 import sys
-import tkinter as tk
+
+tk = None                       # tkinter, charge par Ecran (les calculs s'en passent)
 
 LIGNES = (("1234567890-=", "!@#$%^&*()_+", 2), ("qwertyuiop[]", "QWERTYUIOP{}", 16),
           ("asdfghjkl;'`", 'ASDFGHJKL:"~', 30), ("\\zxcvbnm,./", "|ZXCVBNM<>?", 43), (" ", " ", 57))
@@ -36,6 +42,30 @@ PAVE.update({"KP_%d" % n: str(n) for n in range(10)})
 BOUTONS = {1: 0, 2: 2, 3: 1}
 
 
+def zoom_pour(lw, lh, iw, ih):
+    """Plus grand facteur entier (au moins 1) pour une image iw x ih dans lw x lh."""
+    return max(1, min(lw // iw, lh // ih))
+
+
+def zoom_depart(ew, eh, iw, ih, env=None):
+    """Facteur du depart : ECRANZOOM (env) s'il est valable, sinon le plus grand
+    qui tienne dans les trois quarts d'un ecran ew x eh."""
+    try:
+        k = int(env)
+        if 1 <= k <= 16:
+            return k
+    except (TypeError, ValueError):
+        pass
+    return zoom_pour(ew * 3 // 4, eh * 3 // 4, iw, ih)
+
+
+def vers_source(x, y, lw, lh, iw, ih, k):
+    """Point (x, y) de la zone lw x lh, ou l'image iw x ih agrandie k fois est
+    centree -> pixel de l'image, ramene au bord s'il tombe a cote."""
+    ox, oy = (lw - iw * k) // 2, (lh - ih * k) // 2
+    return (min(max((x - ox) // k, 0), iw - 1), min(max((y - oy) // k, 0), ih - 1))
+
+
 def frappe(nom, num, maj):
     """Evenements (code, etat) pour une touche ; maj : la touche Majuscule est tenue."""
     if nom in TOUCHES:
@@ -52,19 +82,25 @@ def frappe(nom, num, maj):
 
 class Ecran:
     def __init__(self, dossier, tube):
+        global tk
+        import tkinter
+        tk = tkinter
         self.fichier = os.path.join(dossier, "gds.ppm")
         self.tube = os.open(tube, os.O_RDWR | os.O_NONBLOCK) if tube else None
         self.vu = None
         self.tenus = set()      # modificateurs tenus
         self.boutons = 0
+        self.src = None         # derniere image de la GDS-II, taille reelle
+        self.k = 1              # facteur d'agrandissement affiche
         self.w = w = tk.Tk()
         w.title("GDS-II emulee")
         self.lab = tk.Label(w, text="en attente de la GDS-II...", width=80, height=30,
                             bg="black", fg="grey", bd=0, highlightthickness=0)
-        self.lab.pack()
+        self.lab.pack(expand=True, fill="both")
+        self.lab.bind("<Configure>", self.taille)
         if tube:
             self.lab.bind("<Enter>", self.entre)
-            self.lab.bind("<Motion>", lambda e: self.envoie("m %d %d" % (e.x, e.y)))
+            self.lab.bind("<Motion>", lambda e: self.envoie("m %d %d" % self.pos(e)))
             self.lab.bind("<ButtonPress>", lambda e: self.bouton(e, 1))
             self.lab.bind("<ButtonRelease>", lambda e: self.bouton(e, 0))
             w.bind("<KeyPress>", self.touche)
@@ -80,12 +116,12 @@ class Ecran:
 
     def entre(self, e):         # recaler le pointeur de X sur celui du PC
         if not self.boutons:
-            self.envoie("h", "m %d %d" % (e.x, e.y))
+            self.envoie("h", "m %d %d" % self.pos(e))
 
     def bouton(self, e, etat):
         if e.num in BOUTONS:
             self.boutons += 1 if etat else -1
-            self.envoie("m %d %d" % (e.x, e.y), "b %d %d" % (BOUTONS[e.num], etat))
+            self.envoie("m %d %d" % self.pos(e), "b %d %d" % (BOUTONS[e.num], etat))
 
     def touche(self, e):
         if e.keysym in MODIFS:
@@ -108,14 +144,41 @@ class Ecran:
             self.envoie("k %d 0" % code)
         self.tenus.clear()
 
+    def pos(self, e):
+        """Position de la souris en pixels de l'image de la GDS-II."""
+        if self.src is None:
+            return e.x, e.y
+        return vers_source(e.x, e.y, self.lab.winfo_width(), self.lab.winfo_height(),
+                           self.src.width(), self.src.height(), self.k)
+
+    def affiche(self):
+        img = self.src.zoom(self.k) if self.k > 1 else self.src
+        self.lab.configure(image=img, width=0, height=0, text="",
+                           cursor="none" if self.tube is not None else "")
+        self.lab.image = img
+
+    def taille(self, e):        # fenetre redimensionnee : nouveau facteur
+        if self.src is not None:
+            k = zoom_pour(e.width, e.height, self.src.width(), self.src.height())
+            if k != self.k:
+                self.k = k
+                self.affiche()
+
     def tic(self):
         try:
             m = os.stat(self.fichier).st_mtime_ns
             if m != self.vu:
                 img = tk.PhotoImage(file=self.fichier)
-                self.lab.configure(image=img, width=img.width(), height=img.height(), text="",
-                                   cursor="none" if self.tube is not None else "")
-                self.lab.image = img
+                iw, ih = img.width(), img.height()
+                if self.src is None:        # premiere image : taille de depart
+                    self.k = zoom_depart(self.w.winfo_screenwidth(), self.w.winfo_screenheight(),
+                                         iw, ih, os.environ.get("ECRANZOOM"))
+                    self.w.geometry("%dx%d" % (iw * self.k, ih * self.k))
+                    self.w.minsize(min(iw, 320), min(ih, 200))
+                elif (iw, ih) != (self.src.width(), self.src.height()):
+                    self.k = zoom_pour(self.lab.winfo_width(), self.lab.winfo_height(), iw, ih)
+                self.src = img
+                self.affiche()
                 self.vu = m
         except (OSError, tk.TclError):
             pass

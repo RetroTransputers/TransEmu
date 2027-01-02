@@ -32,6 +32,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/ipc.h>
 #include <sys/shm.h>
 #include <sys/stat.h>
@@ -637,11 +638,35 @@ static void recherche(void)
 }
 
 /* ---- console ---- */
+/* T4SIMGO et T4SIMGO_TEXTE : le fichier T4SIMGO est cree quand la console
+   affiche ce texte (HELIOS.SH -s : « network booted », le reseau a demarre a
+   l'horloge du PC, les t4 passent alors au temps simule). */
+static void simgo_guette(u8 c)
+{
+	static const char *texte, *fichier;
+	static int pret, vu;
+	FILE *f;
+	if (!pret) {
+		pret = 1;
+		texte = getenv("T4SIMGO_TEXTE");
+		fichier = getenv("T4SIMGO");
+		if (!texte || !*texte || !fichier || !*fichier) texte = NULL;
+	}
+	if (!texte) return;
+	if (c == (u8)texte[vu]) vu++;
+	else vu = c == (u8)texte[0];
+	if (texte[vu]) return;
+	if ((f = fopen(fichier, "w")) != NULL) fclose(f);
+	texte = NULL;		/* une seule fois */
+}
+
 static void ecran(const u8 *b, int n)
 {
 	int i;
-	for (i = 0; i < n; i++)
+	for (i = 0; i < n; i++) {
 		if (b[i] != '\r') putchar(b[i]);
+		simgo_guette(b[i]);
+	}
 	fflush(stdout);
 }
 
@@ -947,11 +972,19 @@ static void requete_flux(Flux *f)
 		repond(0, 1, 0);
 		return;
 	}
-	case 0x1070: /* GetAttr : 80 colonnes, 25 lignes */
-		if (f->genre != CONSOLE) memset(D, 0, 20);
-		else { attr[4] = 80 | 25 << 16; memcpy(D, attr, 20); }
+	case 0x1070: { /* GetAttr : Min = lignes, Time = colonnes (attrib.h) */
+		struct winsize ws;
+		u32 lignes = 25, colonnes = 80;	/* sans terminal : 80 x 25 */
+		if (f->genre != CONSOLE) { memset(D, 0, 20); repond(0, 0, 20); return; }
+		if (ioctl(1, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 0 && ws.ws_col > 0) {
+			lignes = ws.ws_row < 0x7fff ? ws.ws_row : 0x7fff;
+			colonnes = ws.ws_col < 0x7fff ? ws.ws_col : 0x7fff;
+		}
+		attr[4] = lignes | colonnes << 16;
+		memcpy(D, attr, 20);
 		repond(0, 0, 20);
 		return;
+	}
 	case 0x1080: /* SetAttr */
 		if (f->genre == CONSOLE && M.dsize >= 16) memcpy(attr, D, 16);
 		repond(0, 0, 0);

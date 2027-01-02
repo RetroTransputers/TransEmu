@@ -46,6 +46,14 @@ The `helios/` folder is Helios's `/helios`. `./HELIOS.SH -H FOLDER` also shows a
 
 Other options: `-f FILE` plays Helios commands then stops (a line `@8` waits 8 s); `-m BITS` sets the
 memory of each node (22 = 4 MB, default; 23 = 8 MB); `-n` no window; `-d SECONDS` maximum duration.
+
+`-mc2` and `-ncu` give each node the memory of the real machine (unless `-m` is given): 2 MB on the grid
+(MTM-2) and on the root `b004` (B004), 4 MB on the VPUs (TIP-VPU), 2 MB of DRAM on the GDS-II. With `-s`,
+they also run in simulated time at the speeds of the real machine: grid and GDS-II T800s at 25 MHz with
+5 cycles per memory access, VPU T805s at 30 MHz with 4 cycles, root T800 at 20 MHz with 4 cycles (to be
+confirmed), links at 1.3 MB/s because they go through a C004 of the NCM (to be measured). Helios boots at
+the PC's clock; simulated time starts when the console shows `network booted` (`T4SIMGO_TEXTE`). It is
+much slower than the default.
 `./HELIOS.SH -h` lists them all.
 
 With `-logique` and `-grille`, Helios boots the nodes one after the other through `02`: a program
@@ -92,6 +100,7 @@ the tables of the Transputer Databook (2nd ed., 1989, p. 203-208), and the Helio
 | `T4LIEN<l>`, `T4LIEN<l>_<n>`, `T4LIEN_<n>` | speed of link `<l>` of every node, of link `<l>` of t4 node `<n>` only, or of all links of node `<n>`; a value for one link overrides `T4LIEN` and `T4LIEN_<n>`. For a direct link through a C004 (no emulated NCU), set it at both ends, e.g. `T4LIEN2_4=1.3` and `T4LIEN0_9=1.3` |
 | `T4C004` | speed of the connections made by the NCUs, through a C004 (default 1.3, to be confirmed) |
 | `T4SIMGO` | a file name: with `T4MHZ`, the node runs at the PC's clock until this file exists, then switches to simulated time (the transputer's clock stays continuous). On a big network and a busy PC, Helios's delays can expire under simulated time while it boots (nodes taken for crashed): boot at the PC's clock, measure in simulated time |
+| `T4SIMGO_TEXTE` | with `T4SIMGO`: `hote` creates the `T4SIMGO` file when the Helios console shows this text (`HELIOS.SH -s`: `network booted`) |
 | `T4SIMGO_TOP` | with `T4SIMGO` and `T4GDS`: the emulated GDS-II creates the `T4SIMGO` file when it shows its image number `T4SIMGO_TOP` (writes of the G300's Top of Screen) |
 | `T4SYNC` | maximum lead of a node over the slowest one, in µs (default 200; 0: no synchronisation) |
 | `T4BOOTMAX` | longest wait of a node for its boot code, in seconds (default: no limit; in a large network a distant node may wait several minutes for the Helios network server) |
@@ -99,8 +108,9 @@ the tables of the Transputer Databook (2nd ed., 1989, p. 203-208), and the Helio
 | `T4PCPROF` | prefix of the per-address profiles (`.pc`, `.mem`); `T4PCPROFSNAP`: a snapshot every 10 simulated s |
 | `T4SIMDBG` | one line per simulated second, with the state of the links |
 
-`HELIOS.SH -t MHZ -c CYCLES -l MBS` sets the first three. Simulated time works on 1 and 6 nodes, not yet
-on 37: the boot fails, and `HELIOS.SH` refuses `-t` with `-mc2` and `-ncu`.
+`HELIOS.SH -t MHZ -c CYCLES -l MBS` sets the first three. On 37 nodes, booting in simulated time fails
+(Helios's delays expire): `HELIOS.SH` refuses `-t` with `-mc2` and `-ncu`, and `-s` boots at the PC's clock
+first.
 
 Not modelled: the overlap of the FPU and the processor (floating point times add up), DRAM refresh, the
 response time of the host PC. The model is not calibrated on real hardware: `outils/etalonnage/banc.c`,
@@ -117,6 +127,11 @@ is written at each page flip.
 - Helios must see 2 MB on that node: `memory 2097152` in the resource map.
 - **X Window**: `startx` at the Helios prompt starts the Helios X server on the GDS-II, `twm`, `xclock` and
   `xterm`. The mouse and keyboard of the window go through `hote -X`.
+- **Window size**: the window can be resized. The picture is enlarged by the largest whole factor that
+  fits (sharp pixels) and centred. At start, the factor is the largest that fits in three quarters of the
+  screen (2 or 3 on a 4K screen); `ECRANZOOM=N ./HELIOS.SH` sets it.
+- The Helios console takes the size of the terminal `HELIOS.SH` runs in (80 x 25 without a terminal):
+  `network monitor` uses it.
 
 ## Emulated NCUs
 

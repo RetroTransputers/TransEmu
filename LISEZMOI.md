@@ -48,6 +48,14 @@ Autres options : `-f FICHIER` joue des commandes Helios puis s'arrête (une lign
 `-m BITS` fixe la mémoire de chaque nœud (22 = 4 Mo, par défaut ; 23 = 8 Mo) ; `-n` sans fenêtre ;
 `-d SECONDES` durée maximale. `./HELIOS.SH -h` les donne toutes.
 
+`-mc2` et `-ncu` donnent à chaque nœud la mémoire de la vraie machine (sauf avec `-m`) : 2 Mo sur la
+grille (MTM-2) et sur la racine `b004` (B004), 4 Mo sur les VPU (TIP-VPU), 2 Mo de DRAM sur la GDS-II. Avec
+`-s`, ils tournent aussi en temps simulé aux vitesses de la vraie machine : T800 de la grille et de la
+GDS-II à 25 MHz avec 5 cycles par accès mémoire, T805 des VPU à 30 MHz avec 4 cycles, T800 de la racine à
+20 MHz avec 4 cycles (à confirmer), liens à 1,3 Mo/s car ils traversent un C004 du NCM (à mesurer).
+Helios démarre à l'horloge du PC ; le temps simulé commence quand la console affiche `network booted`
+(`T4SIMGO_TEXTE`). C'est bien plus lent que sans `-s`.
+
 Avec `-logique` et `-grille`, Helios démarre les nœuds les uns après les autres par `02` : un programme
 placé sur un nœud pas encore démarré échoue. Attendre que `ls /Cluster/10/tasks` (ou `/Cluster/06`)
 réponde.
@@ -94,6 +102,7 @@ ce temps-là.
 | `T4LIEN<l>`, `T4LIEN<l>_<n>`, `T4LIEN_<n>` | débit du lien `<l>` de tous les nœuds, du lien `<l>` du nœud t4 `<n>` seulement, ou de tous les liens du nœud `<n>`  ; une valeur propre à un lien l'emporte sur `T4LIEN` et `T4LIEN_<n>`. Pour un lien direct qui passe par un C004 (sans NCU émulé), le régler aux deux bouts, par exemple `T4LIEN2_4=1.3` et `T4LIEN0_9=1.3` |
 | `T4C004` | débit des liaisons faites par les NCU, à travers un C004 (défaut 1.3, à confirmer) |
 | `T4SIMGO` | un nom de fichier : avec `T4MHZ`, le nœud tourne à l'horloge du PC tant que ce fichier n'existe pas, puis passe au temps simulé (l'horloge du transputer reste continue). Sur un grand réseau et un PC chargé, les délais d'Helios peuvent expirer en temps simulé pendant son démarrage (nœuds crus plantés) : démarrer à l'horloge du PC, mesurer en temps simulé |
+| `T4SIMGO_TEXTE` | avec `T4SIMGO` : `hote` crée le fichier `T4SIMGO` quand la console d'Helios affiche ce texte (`HELIOS.SH -s` : `network booted`) |
 | `T4SIMGO_TOP` | avec `T4SIMGO` et `T4GDS` : la GDS-II émulée crée le fichier `T4SIMGO` quand elle montre son image numéro `T4SIMGO_TOP` (écritures du Top of Screen du G300) |
 | `T4SYNC` | avance maximale d'un nœud sur le plus lent, en µs (défaut 200 ; 0 : pas de synchronisation) |
 | `T4BOOTMAX` | attente maximale d'un nœud pour son code de boot, en secondes (défaut : sans limite ; dans un grand réseau, un nœud éloigné peut attendre plusieurs minutes le serveur réseau d'Helios) |
@@ -101,8 +110,9 @@ ce temps-là.
 | `T4PCPROF` | préfixe des profils par adresse (`.pc`, `.mem`) ; `T4PCPROFSNAP` : un instantané toutes les 10 s simulées |
 | `T4SIMDBG` | une ligne par seconde simulée, avec l'état des liens |
 
-`HELIOS.SH -t MHZ -c CYCLES -l MOS` pose les trois premières. Le temps simulé marche sur 1 et 6 nœuds,
-pas encore à 37 : l'amorçage échoue, et `HELIOS.SH` refuse `-t` avec `-mc2` et `-ncu`.
+`HELIOS.SH -t MHZ -c CYCLES -l MOS` pose les trois premières. Sur 37 nœuds, l'amorçage en temps simulé
+échoue (les délais d'Helios expirent) : `HELIOS.SH` refuse `-t` avec `-mc2` et `-ncu`, et `-s` démarre
+d'abord à l'horloge du PC.
 
 Ne sont pas modélisés : le recouvrement de la FPU et du processeur (les temps du flottant s'additionnent),
 le refresh de la DRAM, le temps de réponse du PC hôte. Le modèle n'est pas étalonné sur du vrai matériel :
@@ -119,6 +129,11 @@ image numérotée est écrite à chaque changement de page.
 - Helios doit voir 2 Mo sur ce nœud : `memory 2097152` dans la resource map.
 - **X Window** : `startx` au prompt d'Helios lance le serveur X d'Helios sur la GDS-II, `twm`, `xclock` et
   `xterm`. La souris et le clavier de la fenêtre passent par `hote -X`.
+- **Taille de la fenêtre** : la fenêtre se redimensionne. L'image est agrandie du plus grand facteur entier
+  qui tienne (pixels nets) et centrée. Au départ, le facteur est le plus grand qui tienne dans les trois
+  quarts de l'écran (2 ou 3 sur un écran 4K) ; `ECRANZOOM=N ./HELIOS.SH` le fixe.
+- La console d'Helios prend la taille du terminal où tourne `HELIOS.SH` (80 x 25 sans terminal) :
+  `network monitor` s'en sert.
 
 ## NCU émulés
 

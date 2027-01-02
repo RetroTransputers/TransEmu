@@ -9,6 +9,7 @@ for s in HELIOS.SH installe-helios.sh tests/check.sh; do
   sh -n "$s" && ok "syntaxe $s" || ko "syntaxe $s"; done
 for p in outils/*.py; do
   python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$p" && ok "syntaxe $p" || ko "syntaxe $p"; done
+python3 -I -B tests/ecran_test.py && ok "ecran.py : agrandissement et souris" || ko "ecran.py : agrandissement et souris"
 for b in t4 hote ncu; do [ -x bin/$b ] && ok "bin/$b" || ko "bin/$b"; done
 bin/hote 2>&1 | grep -q racine_helios && ok "hote : message sans -r" || ko "hote : message sans -r"
 
